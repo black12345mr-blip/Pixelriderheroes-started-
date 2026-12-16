@@ -196,64 +196,82 @@ export const MythicEventView: React.FC<MythicEventViewProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#090A14]/90 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
-      <div className="relative w-full max-w-5xl bg-[#101322] border-2 border-amber-500/80 shadow-[0_0_35px_rgba(245,158,11,0.25)] rounded-lg flex flex-col max-h-[96vh] overflow-hidden">
-        {/* Header Bar */}
-        <div className="bg-[#181B30] border-b-2 border-amber-500/50 px-4 py-2.5 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
-            <div>
-              <div className="flex items-center gap-2">
-                <span
-                  className="text-amber-300 font-black tracking-wider text-sm sm:text-base drop-shadow-sm"
-                  style={{ fontFamily: 'var(--font-display)' }}
-                >
-                  仮面ライダーマイス · SPECIAL EVENT
-                </span>
-                <span className="bg-rose-600 text-white text-[10px] font-black px-1.5 py-0.5 rounded uppercase tracking-wider">
-                  MYTHIC &amp; REIWA
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-400">
-                กิจกรรมพิเศษมาสค์ไรเดอร์ไมธ์ · 3 อสูรโบราณ · ตู้กาชาอีเวนต์ &amp; 7 ไรเดอร์ยุคเรวะเปิดที่เมนู SUMMON!
-              </p>
-            </div>
+    <div
+      className="fixed inset-0 z-40 flex flex-col overflow-hidden text-[#F1EDE4]"
+      style={{
+        backgroundColor: '#120916',
+        backgroundImage: [
+          'radial-gradient(ellipse at 25% 15%, rgba(225, 29, 72, 0.24), transparent 52%)',
+          'radial-gradient(ellipse at 80% 80%, rgba(245, 158, 11, 0.16), transparent 50%)',
+          'linear-gradient(165deg, #160B1A 0%, #0E0B1A 55%, #090A12 100%)',
+        ].join(', '),
+      }}
+    >
+      {/* Full-Width Genshin-Style Area Header */}
+      <header className="h-14 sm:h-15 px-3 sm:px-6 bg-[#0B0C16]/80 backdrop-blur-md border-b border-amber-400/25 flex items-center justify-between gap-3 shrink-0 pt-safe">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 bg-gradient-to-br from-amber-400 to-rose-600 text-[#090A0F] border border-amber-200/80 flex items-center justify-center shrink-0">
+            <Sparkles className="w-4 h-4" />
           </div>
-
-          <div className="flex items-center gap-4">
-            {/* Tokens Balance */}
-            <div className="flex items-center gap-3 bg-[#0C0E1B] border border-amber-500/40 px-3 py-1 rounded">
-              <div className="flex items-center gap-1.5 text-xs text-amber-300 font-mono font-bold">
-                <Coins className="w-4 h-4 text-amber-400" />
-                <span>{(eventState.tokens || 0).toLocaleString()}</span>
-                <span className="text-[10px] text-amber-200/70">TOKENS</span>
-              </div>
-              <div className="w-[1px] h-3.5 bg-slate-700" />
-              <div className="flex items-center gap-1.5 text-xs text-pink-300 font-mono font-bold">
-                <Ticket className="w-4 h-4 text-pink-400" />
-                <span>{eventState.summonTickets || 0}</span>
-                <span className="text-[10px] text-pink-200/70">TICKETS</span>
-              </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span
+                className="text-amber-300 font-bold tracking-wider text-xs sm:text-base truncate"
+                style={{ fontFamily: 'var(--font-display)' }}
+              >
+                仮面ライダーマイス · MY-TH EVENT
+              </span>
+              <span className="hidden sm:inline bg-rose-600 text-white text-[10px] font-bold px-1.5 py-0.5 uppercase tracking-wider">
+                SPECIAL REALM
+              </span>
             </div>
-
-            <button
-              onClick={() => {
-                soundFx.tap();
-                onClose();
-              }}
-              className="p-1.5 rounded bg-rose-950/80 hover:bg-rose-800 text-rose-200 cursor-pointer transition-colors"
-            >
-              <X className="w-5 h-5" />
-            </button>
+            <p className="hidden md:block text-[11px] text-slate-400 truncate">
+              กิจกรรมพิเศษมาสค์ไรเดอร์ไมธ์ · 3 อสูรโบราณ · ร้านแลกรางวัล &amp; ภารกิจพิเศษ
+            </p>
           </div>
         </div>
 
-        {/* Feedback Alert */}
-        {feedbackMsg && (
-          <div className="bg-amber-500/20 border-b border-amber-400/40 text-amber-200 text-xs px-4 py-1.5 text-center font-bold animate-in fade-in">
-            {feedbackMsg}
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 bg-[#090B14]/90 border border-amber-500/40 px-2.5 sm:px-3 py-1 text-xs font-mono font-bold tabular-nums">
+            <div className="flex items-center gap-1 text-amber-300">
+              <Coins className="w-3.5 h-3.5 text-amber-400" />
+              <span>{(eventState.tokens || 0).toLocaleString()}</span>
+              <span className="hidden sm:inline text-[10px] text-amber-200/70">TOKENS</span>
+            </div>
+            <div className="w-[1px] h-3.5 bg-slate-700" />
+            <div className="flex items-center gap-1 text-pink-300">
+              <Ticket className="w-3.5 h-3.5 text-pink-400" />
+              <span>{eventState.summonTickets || 0}</span>
+            </div>
+            <div className="hidden sm:block w-[1px] h-3.5 bg-slate-700" />
+            <div className="hidden sm:flex items-center gap-1 text-sky-300">
+              <span>{save.gems.toLocaleString()} GEM</span>
+            </div>
           </div>
-        )}
+
+          <button
+            onClick={() => {
+              soundFx.tap();
+              onClose();
+            }}
+            aria-label="กลับสู่สนามรบ"
+            title="กลับสู่สนามรบ"
+            className="w-9 h-9 bg-[#1A1F33] hover:bg-rose-600 text-slate-100 border border-white/25 flex items-center justify-center cursor-pointer transition-colors"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      </header>
+
+      {/* Feedback Alert */}
+      {feedbackMsg && (
+        <div className="bg-amber-500/20 border-b border-amber-400/40 text-amber-200 text-xs px-4 py-1.5 text-center font-bold shrink-0">
+          {feedbackMsg}
+        </div>
+      )}
+
+      {/* Full-Width Inner Container */}
+      <div className="flex-1 min-h-0 flex flex-col w-full max-w-[1440px] mx-auto overflow-hidden">
 
         {/* Tab Navigation */}
         <div className="bg-[#121528] border-b border-[#242A4A] px-4 py-1 flex items-center gap-2 overflow-x-auto">

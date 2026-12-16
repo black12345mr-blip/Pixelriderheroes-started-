@@ -61,10 +61,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       return;
     }
     setEntering(true);
-    soundFx.ultimate();
+    onStartGame();
     window.setTimeout(() => {
-      onStartGame();
-    }, 220);
+      setEntering(false);
+    }, 500);
   };
 
   const handleArcadeButton = (index: number) => {
@@ -86,9 +86,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     <div
       onPointerMove={handlePointerMove}
       onPointerLeave={() => setParallax({ x: 0, y: 0 })}
-      className={`relative h-[100dvh] w-full overflow-hidden bg-[#07080D] select-none transition-all duration-200 ${
-        entering ? 'opacity-0 scale-[1.03]' : 'opacity-100 scale-100'
-      }`}
+      className="relative h-[100dvh] w-full overflow-hidden bg-[#07080D] select-none"
     >
       {/* ZZZ Atmospheric Arcade Room Backdrop with Subtle Parallax */}
       <div

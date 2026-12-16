@@ -180,469 +180,494 @@ export const SummonView: React.FC<SummonViewProps> = ({
 
   const meteorTheme = METEOR_THEME[highestRarity];
 
+  const [showDetailsModal, setShowDetailsModal] = useState(false);
+  const [showHistoryModal, setShowHistoryModal] = useState(false);
+
+  const bannerOptions: Array<{
+    id: WishBannerId;
+    title: string;
+    tag: string;
+    char: CharacterDefinition;
+    badge?: string;
+  }> = [
+    {
+      id: 'MYTHIC',
+      title: 'My-th & Reiwa',
+      tag: 'อีเวนต์พิเศษ',
+      char: CHARACTER_MAP['PR-M01'] || featuredChar,
+      badge: 'EVENT',
+    },
+    {
+      id: 'EVENT_1',
+      title: 'Kuuga',
+      tag: 'Rate-Up I',
+      char: CHARACTER_MAP['PR-001'] || CHARACTERS[0],
+    },
+    {
+      id: 'EVENT_2',
+      title: 'Agito',
+      tag: 'Rate-Up II',
+      char: CHARACTER_MAP['PR-002'] || CHARACTERS[1],
+    },
+    {
+      id: 'STANDARD',
+      title: 'อธิษฐานถาวร',
+      tag: 'Standard',
+      char: CHARACTER_MAP['PR-006'] || CHARACTERS[2],
+    },
+  ];
+
   return (
-    <div className="space-y-4">
-      {/* Event Notification Banner inside SUMMON */}
-      <div className="bg-gradient-to-r from-[#2D0E26] via-[#1C123A] to-[#2B1708] border-2 border-amber-400/90 px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-[0_0_24px_rgba(245,158,11,0.22)]">
-        <div className="flex items-start gap-2.5 min-w-0">
-          <div className="w-9 h-9 bg-gradient-to-br from-amber-400 to-rose-500 text-[#090A0F] flex items-center justify-center shrink-0 border border-yellow-200">
-            <Sparkles className="w-5 h-5 animate-pulse" />
-          </div>
-          <div className="space-y-0.5 min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="px-1.5 py-0.5 bg-rose-600 text-white font-mono text-[10px] font-black tracking-wider">
-                EVENT NOTICE
-              </span>
-              <span className="text-xs sm:text-sm font-bold text-amber-300">
-                ตู้กาชาอีเวนต์ &amp; ยุคเรวะ ย้ายมาอยู่ที่นี่แล้ว!
-              </span>
-            </div>
-            <p className="text-[11px] sm:text-xs text-slate-200 leading-snug">
-              พบกับ <strong className="text-amber-300">RID, Mao (MY-TH)</strong> และ{' '}
-              <strong className="text-cyan-300">7 ไรเดอร์ยุคเรวะ (Zero-One, Saber, Revi, Geats, Gotchard, Gavv, My-th)</strong>{' '}
-              เฉพาะตู้ <strong className="text-rose-300">MYTHIC &amp; REIWA</strong> เท่านั้น (ใช้ Event Ticket หรือ Gems สุ่มได้ทันที!)
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          {!isMythicBanner && (
-            <button
-              onClick={() => {
-                soundFx.sparkle();
-                setBannerId('MYTHIC');
-              }}
-              className="min-h-[38px] px-3 bg-gradient-to-r from-amber-400 to-rose-500 hover:brightness-110 text-[#090A0F] font-black text-xs pixel-btn cursor-pointer whitespace-nowrap"
-            >
-              เปิดตู้อีเวนต์ &amp; เรวะ →
-            </button>
-          )}
-          {mythicTickets > 0 && (
-            <div className="bg-[#0B0D14] border border-pink-400/70 px-2.5 py-1.5 text-xs font-mono font-bold text-pink-300 inline-flex items-center gap-1.5">
-              <Ticket className="w-3.5 h-3.5 text-pink-400" />
-              <span>{mythicTickets} ตั๋วอีเวนต์</span>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Tutorial Prompt Banner when player has 0 heroes */}
-      {tutorialStep === 'NEED_SUMMON' && (
-        <div className="bg-gradient-to-r from-amber-950/90 via-[#1E1A3B] to-amber-950/90 border-2 border-amber-400 p-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="space-y-1">
-            <div
-              className="text-xs sm:text-sm font-bold text-amber-300 tracking-wide"
-              style={{ fontFamily: 'var(--font-display)' }}
-            >
-              TUTORIAL STEP 1/2 · GENSHIN WISH SYSTEM
-            </div>
-            <p className="text-xs text-slate-200">
-              ใช้ Gems เริ่มต้น <strong className="text-amber-300 font-mono">1,800 GEM</strong> กด{' '}
-              <strong className="text-white">Wish x10 (1,600 GEM)</strong> การันตี 4★ (SR/SSR) ทันที!
-            </p>
-          </div>
-          <button
-            disabled={!canPull(10)}
-            onClick={() => handleWish(10)}
-            className="min-h-[44px] px-4 py-2 bg-amber-400 hover:bg-amber-300 disabled:opacity-45 text-[#090A0F] font-bold text-xs pixel-btn cursor-pointer whitespace-nowrap"
-          >
-            Wish x10 ทันที (1,600 GEM)
-          </button>
-        </div>
-      )}
-
-      {/* Main Wish Altar + Genshin Rules */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-8 bg-[#131620] border-2 border-[#B5892E] p-4 sm:p-5 flex flex-col justify-between gap-4">
-          {/* Top Row: 4 Banner Tabs + Currencies */}
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex flex-wrap items-center gap-1.5 bg-[#0D0F16] p-1 border border-[#282F42]">
-              {(['MYTHIC', 'EVENT_1', 'EVENT_2', 'STANDARD'] as WishBannerId[]).map((id) => {
-                const active = bannerId === id;
-                return (
-                  <button
-                    key={id}
-                    onClick={() => {
-                      soundFx.tap();
-                      setBannerId(id);
-                    }}
-                    className={`relative min-h-[38px] px-3 text-xs font-bold cursor-pointer whitespace-nowrap transition-colors inline-flex items-center gap-1.5 ${
-                      active
-                        ? id === 'MYTHIC'
-                          ? 'bg-gradient-to-r from-amber-400 via-rose-500 to-fuchsia-600 text-white font-black shadow-lg'
-                          : 'bg-amber-500 text-[#0B0C10]'
-                        : id === 'MYTHIC'
-                          ? 'bg-rose-950/70 text-amber-300 border border-amber-400/70 hover:bg-rose-900/80'
-                          : 'text-slate-300 hover:bg-[#1A2032]'
-                    }`}
-                  >
-                    <span>
-                      {id === 'MYTHIC'
-                        ? '✦ EVENT: MY-TH & REIWA'
-                        : id === 'EVENT_1'
-                          ? 'Event I: Kuuga'
-                          : id === 'EVENT_2'
-                            ? 'Event II: Agito'
-                            : 'Standard Wish'}
-                    </span>
-                    {id === 'MYTHIC' && (
-                      <span className="px-1 py-0.5 bg-amber-300 text-[#090A0F] font-mono text-[9px] font-black leading-none">
-                        10 NEW
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="bg-[#0B0D14] border border-pink-500/40 px-2.5 py-1 font-mono tabular-nums text-pink-300 inline-flex items-center gap-1">
-                <Ticket className="w-3.5 h-3.5 text-pink-400" />
-                <span>{mythicTickets}</span>
-              </span>
-              <span className="bg-[#0B0D14] border border-[#2B334B] px-2.5 py-1 font-mono tabular-nums text-sky-300">
-                {save.gems.toLocaleString()} GEM
-              </span>
+    <div className="h-full flex flex-col justify-between gap-3 sm:gap-4 min-h-0">
+      {/* Main Horizontal Genshin Wish Layout: Left Banner Rail + Center Showcase */}
+      <div className="flex-1 min-h-0 flex flex-col md:flex-row gap-3 sm:gap-5 items-stretch">
+        {/* LEFT RAIL: Genshin-Style Vertical Banner Cards (Horizontal scroll on mobile) */}
+        <nav
+          aria-label="Wish Banners"
+          className="flex md:flex-col gap-2 overflow-x-auto md:overflow-y-auto md:w-44 lg:w-48 shrink-0 no-scrollbar py-0.5"
+        >
+          {bannerOptions.map((opt) => {
+            const active = bannerId === opt.id;
+            return (
               <button
-                disabled={save.starglitter < 5}
+                key={opt.id}
                 onClick={() => {
-                  soundFx.buff();
-                  onExchangeStarglitter();
+                  soundFx.tap();
+                  setBannerId(opt.id);
                 }}
-                title="Masterless Starglitter: แลก 5 ✦ เป็น 160 Gems"
-                className="min-h-[34px] px-2.5 py-1 bg-[#1B1836] hover:bg-[#27224C] disabled:opacity-55 border border-amber-500/50 text-amber-200 font-mono tabular-nums text-xs cursor-pointer whitespace-nowrap"
+                className={`relative shrink-0 md:w-full px-2.5 py-2 flex items-center gap-2.5 text-left transition-all cursor-pointer border-2 ${
+                  active
+                    ? 'bg-[#EDE5D4] text-[#222634] border-amber-300 shadow-[0_0_20px_rgba(250,204,21,0.35)] md:translate-x-1'
+                    : 'bg-[#10162B]/80 hover:bg-[#192242]/90 text-slate-200 border-white/15 hover:border-amber-300/50'
+                }`}
               >
-                ✦ {save.starglitter} {save.starglitter >= 5 ? '(แลก 5✦ → 160)' : ''}
+                <div
+                  className={`w-10 h-10 shrink-0 flex items-center justify-center border ${
+                    active ? 'bg-[#1B2238] border-amber-500/60' : 'bg-[#090D1A] border-white/10'
+                  }`}
+                >
+                  <PixelSprite character={opt.char} mode="FULL_BODY" anim="IDLE" size={34} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1">
+                    <span className={`text-[10px] font-mono font-bold uppercase truncate ${active ? 'text-amber-700' : 'text-amber-300'}`}>
+                      {opt.tag}
+                    </span>
+                  </div>
+                  <div className="text-xs font-bold truncate">{opt.title}</div>
+                </div>
+                {opt.badge && (
+                  <span className="px-1 py-0.5 bg-rose-600 text-white font-mono text-[8.5px] font-bold leading-none shrink-0">
+                    {opt.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* CENTER WISH STAGE: Celestial Card Backdrop */}
+        <section className="flex-1 min-h-0 flex flex-col gap-3 overflow-y-auto pr-0.5">
+          {/* Tutorial Prompt when player has 0 heroes */}
+          {tutorialStep === 'NEED_SUMMON' && (
+            <div className="bg-gradient-to-r from-amber-950/90 via-[#1E1A3B]/95 to-amber-950/90 border-2 border-amber-400 px-4 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0">
+              <div className="space-y-0.5">
+                <div
+                  className="text-xs sm:text-sm font-bold text-amber-300 tracking-wide"
+                  style={{ fontFamily: 'var(--font-display)' }}
+                >
+                  TUTORIAL STEP 1/2 · GENSHIN WISH SYSTEM
+                </div>
+                <p className="text-xs text-slate-200">
+                  ใช้ Gems เริ่มต้น <strong className="text-amber-300 font-mono">1,800 GEM</strong> กด{' '}
+                  <strong className="text-white">Wish ×10</strong> การันตี 4★ (SR/SSR) ทันที!
+                </p>
+              </div>
+              <button
+                disabled={!canPull(10)}
+                onClick={() => handleWish(10)}
+                className="min-h-[40px] px-4 py-2 bg-amber-400 hover:bg-amber-300 disabled:opacity-45 text-[#090A0F] font-bold text-xs pixel-btn cursor-pointer whitespace-nowrap"
+              >
+                อธิษฐาน ×10 ทันที (1,600 GEM)
               </button>
             </div>
-          </div>
+          )}
 
-          {/* MYTHIC Banner Artwork Strip */}
-          {isMythicBanner && (
-            <div className="relative rounded overflow-hidden border border-amber-400/60 bg-[#0B0D14]">
+          {/* Main Celestial Banner Showcase */}
+          <div className="relative flex-1 min-h-[280px] border-2 border-[#D9B675]/55 bg-[radial-gradient(ellipse_at_70%_35%,rgba(56,189,248,0.16),rgba(13,18,38,0.88)_58%,rgba(8,11,22,0.94)_100%)] backdrop-blur-md p-4 sm:p-6 flex flex-col justify-between gap-4 overflow-hidden shadow-[0_20px_60px_rgba(0,0,0,0.6)]">
+            {isMythicBanner && (
               <img
                 src={MYTHIC_EVENT_ASSETS.gachaBanner}
                 alt="My-th & Reiwa Event Wish Banner"
-                className="w-full h-32 sm:h-40 object-cover object-[50%_24%] opacity-90"
+                className="pointer-events-none absolute inset-0 w-full h-full object-cover object-[50%_20%] opacity-22 mix-blend-lighten"
               />
-              <div className="absolute inset-0 bg-gradient-to-r from-[#0B0D14]/90 via-[#0B0D14]/45 to-transparent flex items-center p-3 sm:p-4">
-                <div className="space-y-1 max-w-md">
-                  <div className="inline-flex items-center gap-1.5 px-2 py-0.5 bg-rose-600/90 text-white font-mono text-[10px] font-black">
-                    LIMITED EVENT · 3 MY-TH + 7 REIWA RIDERS
-                  </div>
-                  <div className="text-sm sm:text-base font-black text-amber-200 drop-shadow">
-                    สืบทอดพลังไรเดอร์ยุคเรวะ &amp; ตำนาน 12 จักรราศี!
-                  </div>
-                  <div className="text-[11px] text-slate-200 drop-shadow">
-                    การันตีสุ่มตู้ Event นี้รับ <strong className="text-amber-300">+20 Mythic Tokens/ครั้ง</strong> เพื่อไปแลกของในร้านค้ากิจกรรมได้ด้วย!
-                  </div>
-                </div>
+            )}
+
+            {/* Banner Header Ribbon */}
+            <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-2">
+                <span className="px-2.5 py-1 bg-[#4C5BD4] text-white text-xs font-bold border border-white/25">
+                  {isMythicBanner
+                    ? 'กิจกรรมอธิษฐาน · MY-TH & REIWA'
+                    : isEventBanner
+                      ? 'กิจกรรมอธิษฐาน · RATE-UP'
+                      : 'อธิษฐานถาวร'}
+                </span>
+                {isMythicBanner && mythicTickets > 0 && (
+                  <span className="px-2.5 py-1 bg-[#0B0D18]/90 border border-pink-400/70 text-xs font-mono font-bold text-pink-300 inline-flex items-center gap-1.5">
+                    <Ticket className="w-3.5 h-3.5 text-pink-400" />
+                    <span>{mythicTickets} ตั๋วอีเวนต์</span>
+                  </span>
+                )}
+              </div>
+
+              {/* Compact Pity Status Bar */}
+              <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono tabular-nums">
+                <span className="bg-[#090D1A]/85 border border-white/15 px-2.5 py-1 text-slate-200">
+                  5★ PITY:{' '}
+                  <strong className={isSoftPity5 ? 'text-amber-300' : 'text-rose-300'}>
+                    {pity5}/90
+                  </strong>
+                </span>
+                <span className="bg-[#090D1A]/85 border border-white/15 px-2.5 py-1 text-slate-200">
+                  4★ PITY: <strong className="text-violet-300">{pity4}/10</strong>
+                </span>
+                {isEventBanner && (
+                  <span
+                    className={`border px-2.5 py-1 font-bold inline-flex items-center gap-1 ${
+                      save.eventGuaranteed5
+                        ? 'bg-emerald-950/80 border-emerald-400/70 text-emerald-300'
+                        : 'bg-[#090D1A]/85 border-amber-400/45 text-amber-300'
+                    }`}
+                  >
+                    {save.eventGuaranteed5 && <ShieldCheck className="w-3 h-3" />}
+                    <span>{save.eventGuaranteed5 ? 'GUARANTEED 5★' : '50/50'}</span>
+                  </span>
+                )}
               </div>
             </div>
-          )}
 
-          {/* Genshin Banner Showcase */}
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center bg-[radial-gradient(circle_at_left,rgba(245,158,11,0.12),rgba(12,14,21,0.98))] border border-[#262C3D] p-4 sm:p-5">
-            <div className="sm:col-span-4 flex flex-col items-center justify-center">
-              <div className="text-[10px] font-mono font-bold text-amber-300 mb-1">
-                {isEventBanner ? '★★★★★ RATE-UP 50/50' : '★★★★★ STANDARD POOL'}
-              </div>
-              {isMythicBanner && featuredUrChars.length > 1 ? (
-                <div className="grid grid-cols-2 gap-1.5 w-full">
-                  {featuredUrChars.map((ur) => (
-                    <div
-                      key={ur.id}
-                      className="bg-[#111528] border border-amber-400/50 p-1.5 flex flex-col items-center text-center"
-                    >
-                      <PixelSprite
-                        character={ur}
-                        mode="FULL_BODY"
-                        anim="VICTORY"
-                        size={58}
-                        customImageUrl={save.heroes[ur.id]?.customFullBodyImage}
-                      />
-                      <span className="text-[10px] font-bold text-amber-200 truncate w-full mt-0.5">
-                        {ur.name}
-                      </span>
-                      <span className="text-[9px] font-mono text-rose-300">UR · {ur.element}</span>
+            {/* Banner Body: Left Lore & Rules + Right Hero Artwork */}
+            <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-5 items-center my-auto py-2">
+              <div className="lg:col-span-5 space-y-3">
+                <div className="text-xs text-amber-300 font-semibold tracking-wide">
+                  {banner.subtitle}
+                </div>
+                <h1
+                  className="text-2xl sm:text-3xl font-bold text-[#F8F3E6] leading-tight drop-shadow-[0_3px_0_#090C14]"
+                  style={{ fontFamily: 'var(--font-display)' }}
+                >
+                  {banner.title.toUpperCase()}
+                </h1>
+
+                <div className="bg-[#0B1022]/85 border-l-4 border-[#6366F1] px-3.5 py-2.5 text-xs text-slate-200 leading-relaxed space-y-1">
+                  {isMythicBanner ? (
+                    <>
+                      <p>
+                        พบกับ <strong className="text-amber-300">RID, Mao (MY-TH)</strong> และ{' '}
+                        <strong className="text-cyan-300">7 ไรเดอร์ยุคเรวะ</strong> (Zero-One, Saber, Revi, Geats, Gotchard, Gavv, My-th)
+                      </p>
+                      <p className="text-amber-200/90">
+                        สุ่มทุกครั้งรับ <strong>+20 Mythic Tokens</strong> สำหรับร้านค้ากิจกรรมทันที!
+                      </p>
+                    </>
+                  ) : isEventBanner ? (
+                    <p>
+                      ตู้ Event การันตีตัวละครระดับ <strong className="text-amber-300">5★ (UR)</strong>{' '}
+                      ภายใน 90 โรล พร้อมระบบ 50/50 และ Soft Pity ตั้งแต่โรลที่ 74+
+                    </p>
+                  ) : (
+                    <p>
+                      ตู้อธิษฐานถาวร รวม Kamen Rider พื้นฐานทั้งหมด การันตี 5★ ภายใน 90 โรล และ 4★ ทุก 10 โรล
+                    </p>
+                  )}
+                </div>
+
+                {/* Featured 4★ Badges */}
+                {isEventBanner && featured4Chars.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] text-violet-300 font-semibold">
+                      ★★★★ Rate-Up ประจำตู้:
                     </div>
-                  ))}
-                </div>
-              ) : (
-                <PixelSprite
-                  character={featuredChar}
-                  mode="FULL_BODY"
-                  anim="VICTORY"
-                  size={128}
-                  customImageUrl={save.heroes[featuredChar.id]?.customFullBodyImage}
-                />
-              )}
-            </div>
-
-            <div className="sm:col-span-8 space-y-2.5">
-              <div className="text-xs text-amber-400 font-semibold">{banner.subtitle}</div>
-              <h1 className="text-xl sm:text-2xl font-bold text-[#F1EDE4]" style={{ fontFamily: 'var(--font-display)' }}>
-                {banner.title.toUpperCase()}
-              </h1>
-
-              {isEventBanner && featured4Chars.length > 0 ? (
-                <div className="space-y-1.5">
-                  <div className="text-[11px] text-slate-300">
-                    <span className="text-violet-300 font-semibold">
-                      {isMythicBanner
-                        ? '★★★★ Featured Reiwa & My-th Rate-Up (SSR / SR):'
-                        : '★★★★ Featured 4-Star Rate-Up:'}
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {featured4Chars.map((c) => (
-                      <div
-                        key={c.id}
-                        className={`flex items-center gap-1.5 px-2 py-1 text-[11px] border ${
-                          c.isLimited ? 'bg-[#1D162E] border-teal-400/70' : 'bg-[#151A2A] border-violet-500/40'
-                        }`}
-                      >
-                        <PixelSprite character={c} mode="FULL_BODY" anim="IDLE" size={26} />
-                        <span className="font-bold text-[#F1EDE4]">{c.name}</span>
-                        <span className={`font-mono text-[10px] ${RARITY_COLORS[c.rarity].text}`}>{c.rarity}</span>
-                        {c.isLimited && (
-                          <span className="px-1 py-0.5 bg-teal-400/20 border border-teal-400/60 text-teal-200 font-mono text-[9px] font-bold">
-                            {c.id.startsWith('PR-R') ? 'REIWA' : 'EVENT'}
+                    <div className="flex flex-wrap gap-1.5">
+                      {featured4Chars.map((c) => (
+                        <div
+                          key={c.id}
+                          className={`flex items-center gap-1.5 px-2 py-1 text-[11px] border ${
+                            c.isLimited
+                              ? 'bg-[#1B142E]/90 border-teal-400/70'
+                              : 'bg-[#12182C]/90 border-violet-400/45'
+                          }`}
+                        >
+                          <PixelSprite character={c} mode="FULL_BODY" anim="IDLE" size={24} />
+                          <span className="font-bold text-[#F1EDE4]">{c.name}</span>
+                          <span className={`font-mono text-[10px] ${RARITY_COLORS[c.rarity].text}`}>
+                            {c.rarity}
                           </span>
-                        )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Right Showcase: Hero Pixel Figures */}
+              <div className="lg:col-span-7 flex flex-col items-center justify-center">
+                {isMythicBanner && featuredUrChars.length > 1 ? (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 w-full">
+                    {featuredUrChars.map((ur) => (
+                      <div
+                        key={ur.id}
+                        className="bg-[#0D1328]/85 border border-amber-400/55 p-2.5 flex flex-col items-center text-center shadow-lg"
+                      >
+                        <PixelSprite
+                          character={ur}
+                          mode="FULL_BODY"
+                          anim="VICTORY"
+                          size={76}
+                          customImageUrl={save.heroes[ur.id]?.customFullBodyImage}
+                        />
+                        <span className="text-xs font-bold text-amber-200 truncate w-full mt-1">
+                          {ur.name}
+                        </span>
+                        <span className="text-[10px] font-mono text-rose-300">
+                          ★★★★★ · {ur.element}
+                        </span>
                       </div>
                     ))}
                   </div>
-                </div>
-              ) : (
-                <p className="text-xs text-slate-300 leading-relaxed">
-                  ตู้อธิษฐานมาตรฐาน รวม Kamen Rider พื้นฐานทั้งหมด พร้อมระบบ Pity 90 โรล (5★ UR) และ 10 โรล (4★ SR/SSR) แบบ Genshin Impact
-                </p>
-              )}
-
-              {/* Live Genshin Pity & Guarantee Readout */}
-              <div className="pt-2 border-t border-[#242A3E] grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs font-mono tabular-nums">
-                <div className="bg-[#0B0D14] border border-[#23293B] px-2.5 py-1.5">
-                  <div className="text-[10px] text-slate-400">5★ (UR) PITY</div>
-                  <div className={isSoftPity5 ? 'text-amber-300 font-bold' : 'text-rose-300 font-bold'}>
-                    {pity5} / 90 {isSoftPity5 ? '· SOFT!' : ''}
-                  </div>
-                </div>
-
-                <div className="bg-[#0B0D14] border border-[#23293B] px-2.5 py-1.5">
-                  <div className="text-[10px] text-slate-400">4★ (SR/SSR) PITY</div>
-                  <div className="text-violet-300 font-bold">{pity4} / 10</div>
-                </div>
-
-                {isEventBanner ? (
-                  <div
-                    className={`col-span-2 sm:col-span-1 border px-2.5 py-1.5 ${
-                      save.eventGuaranteed5
-                        ? 'bg-emerald-950/50 border-emerald-500/70'
-                        : 'bg-[#0B0D14] border-[#23293B]'
-                    }`}
-                  >
-                    <div className="text-[10px] text-slate-400">5★ RATE-UP</div>
-                    <div
-                      className={`font-bold flex items-center gap-1 ${
-                        save.eventGuaranteed5 ? 'text-emerald-300' : 'text-amber-300'
-                      }`}
-                    >
-                      {save.eventGuaranteed5 && <ShieldCheck className="w-3.5 h-3.5 shrink-0" />}
-                      <span>{save.eventGuaranteed5 ? 'GUARANTEED!' : '50 / 50'}</span>
-                    </div>
-                  </div>
                 ) : (
-                  <div className="col-span-2 sm:col-span-1 bg-[#0B0D14] border border-[#23293B] px-2.5 py-1.5">
-                    <div className="text-[10px] text-slate-400">SOFT PITY</div>
-                    <div className="text-sky-300 font-bold">PULL 74+</div>
+                  <div className="relative flex flex-col items-center justify-center py-2">
+                    <div
+                      className="pointer-events-none absolute w-48 h-48 rounded-full opacity-45 blur-2xl"
+                      style={{
+                        background:
+                          'radial-gradient(circle, rgba(250,204,21,0.55) 0%, rgba(56,189,248,0.2) 55%, transparent 75%)',
+                      }}
+                    />
+                    <PixelSprite
+                      character={featuredChar}
+                      mode="FULL_BODY"
+                      anim="VICTORY"
+                      size={168}
+                      customImageUrl={save.heroes[featuredChar.id]?.customFullBodyImage}
+                    />
+                    <div className="mt-1 px-3 py-1 bg-[#090D1A]/85 border border-amber-400/60 text-center">
+                      <span className="text-sm font-bold text-amber-200">{featuredChar.name}</span>
+                      <span className="ml-2 text-xs font-mono text-amber-400">
+                        {STAR_LABEL[featuredChar.rarity]}
+                      </span>
+                    </div>
                   </div>
                 )}
               </div>
             </div>
-          </div>
 
-          {/* Wish x1 / x10 Buttons */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <button
-              disabled={!canPull(1)}
-              onClick={() => handleWish(1)}
-              className="min-h-[50px] px-5 py-3 bg-[#1A2030] hover:bg-[#242D42] disabled:opacity-45 text-[#F1EDE4] pixel-btn font-semibold text-sm flex items-center justify-between cursor-pointer"
-            >
-              <span className="inline-flex items-center gap-2">
-                <Star className="w-4 h-4 text-sky-300" />
-                <span>Wish ×1</span>
-              </span>
-              <span className="font-mono tabular-nums text-sky-300">
-                {isMythicBanner && mythicTickets >= 1 ? '1 Event Ticket' : '160 Gems'}
-              </span>
-            </button>
-
-            <button
-              disabled={!canPull(10)}
-              onClick={() => handleWish(10)}
-              className={`min-h-[50px] px-5 py-3 bg-gradient-to-r from-amber-400 to-amber-500 hover:brightness-105 disabled:opacity-45 text-[#0B0C10] pixel-btn font-bold text-sm flex items-center justify-between cursor-pointer ${
-                tutorialStep === 'NEED_SUMMON' ? 'ring-2 ring-yellow-200 animate-pulse' : ''
-              }`}
-            >
-              <span className="inline-flex items-center gap-2">
-                <Sparkles className="w-4 h-4" />
-                <span>Wish ×10 (การันตี 4★+)</span>
-              </span>
-              <span className="font-mono tabular-nums">
-                {isMythicBanner && mythicTickets >= 10 ? '10 Event Tickets' : '1,600 Gems'}
-              </span>
-            </button>
-          </div>
-        </div>
-
-        {/* Right: Official Wish Drop Rates & Pity Rules */}
-        <div className="lg:col-span-4 bg-[#131620] border border-[#2A3042] p-4 sm:p-5 space-y-3.5">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-amber-300 inline-flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4" />
-              <span>กติกา &amp; อัตราการันตีกาชา</span>
-            </h2>
-          </div>
-
-          <ul className="text-[11px] text-slate-300 space-y-1.5 bg-[#0C0F17] border border-[#22283A] p-3 leading-relaxed">
-            <li>• <strong className="text-amber-300">5★ (UR):</strong> โอกาสฐาน 0.6% · <strong>Soft Pity โรล 74+</strong> (+6%/ครั้ง) · การันตี <strong>90 โรล</strong></li>
-            <li>• <strong className="text-emerald-300">ระบบ 50/50:</strong> ตู้ Event ลุ้นตัวหน้าตู้ 50% หากหลุดเรต ตัว UR ถัดไป<strong>การันตีหน้าตู้ 100%</strong> (Pity นับร่วมกันทุกตู้ Event)</li>
-            <li>• <strong className="text-violet-300">4★ (SSR/SR):</strong> รวม 5.1% · การันตีทุก <strong>10 โรล</strong> พร้อม 50/50 หน้าตู้</li>
-            <li>• <strong className="text-pink-300">My-th &amp; Reiwa Event:</strong> ใช้ Event Ticket สุ่มฟรีได้ + สุ่มทุกครั้งรับ <strong>+20 Tokens</strong> สำหรับร้านค้ากิจกรรม!</li>
-            <li>• <strong className="text-sky-300">Starglitter (✦):</strong> สุ่มได้ SR+ รับ ✦ ไปแลก Gem เพิ่มได้</li>
-          </ul>
-
-          <div className="grid grid-cols-2 gap-2 text-xs">
-            {(['UR', 'SSR', 'SR', 'R'] as const).map((rarity) => (
-              <div key={rarity} className="flex items-center justify-between bg-[#0D0F16] border border-[#242938] px-3 py-2">
-                <span className={`font-mono font-bold ${RARITY_COLORS[rarity].text}`}>{rarity}</span>
-                <span className="font-mono tabular-nums text-[#F1EDE4] font-bold">
-                  {DEFAULT_GACHA_RATES[rarity]}%
-                </span>
-              </div>
-            ))}
-          </div>
-
-          <div className="bg-[#0B0D14] border border-[#22283A] px-3 py-2.5 text-[11px] text-slate-400">
-            ไรเดอร์ยุคเรวะทั้ง 7 (Zero-One, Saber, Revi, Geats, Gotchard, Gavv, My-th) และทีม MY-TH (RID, Mao) อยู่ครบในตู้ EVENT: MY-TH &amp; REIWA
-          </div>
-        </div>
-      </section>
-
-      {/* Last Wish Results Showcase */}
-      {lastResults && summonPhase === null && (
-        <section className="bg-[#131620] border-2 border-amber-500/80 p-4 sm:p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-base font-bold text-amber-300" style={{ fontFamily: 'var(--font-display)' }}>
-              LAST WISH RESULTS
-            </h2>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => {
-                  soundFx.tap();
-                  setRevealedCount(lastResults.length);
-                  setSummonPhase('REVEAL');
-                }}
-                className="min-h-[34px] px-3 bg-[#1E2438] text-amber-300 border border-[#38415A] text-xs cursor-pointer"
-              >
-                เปิดหน้าต่างผลลัพธ์อีกครั้ง
-              </button>
+            {/* Banner Footer Hint */}
+            <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10 text-[11px] text-slate-300">
+              <span>ทุกการอธิษฐาน ×10 การันตีตัวละครระดับ 4★ (SR/SSR) ขึ้นไปอย่างน้อย 1 ตัว</span>
               {tutorialStep === 'NEED_TEAM' && onGoToTeam && (
                 <button
                   onClick={() => {
                     soundFx.tap();
                     onGoToTeam();
                   }}
-                  className="min-h-[34px] px-3 bg-emerald-500 text-[#090A0F] font-bold text-xs pixel-btn cursor-pointer"
+                  className="min-h-[32px] px-3 bg-emerald-500 hover:bg-emerald-400 text-[#090A0F] font-bold text-xs pixel-btn cursor-pointer"
                 >
                   ไปจัดทีม (TEAM) →
                 </button>
               )}
             </div>
           </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-            {lastResults.map((item, idx) => {
-              const rc = RARITY_COLORS[item.char.rarity];
-              return (
-                <div
-                  key={`${item.char.id}-${idx}`}
-                  className={`p-3 border ${rc.border} bg-[#0D1018] flex flex-col items-center text-center`}
-                >
-                  <div className="w-full flex items-center justify-between text-[10px]">
-                    <span className={`font-mono font-bold ${rc.text}`}>{item.char.rarity}</span>
-                    <span className={item.isNew ? 'text-emerald-300 font-semibold' : 'text-amber-300 font-mono'}>
-                      {item.isNew ? 'NEW' : `+${item.shardsGained}`}
-                    </span>
-                  </div>
-                  <div className="my-1.5">
-                    <PixelSprite
-                      character={item.char}
-                      mode="FULL_BODY"
-                      anim="VICTORY"
-                      size={74}
-                      customImageUrl={save.heroes[item.char.id]?.customFullBodyImage}
-                    />
-                  </div>
-                  <div className="text-xs font-bold text-[#F1EDE4] truncate w-full">{item.char.name}</div>
-                  <div className="text-[10px] font-mono text-slate-400">
-                    {STAR_LABEL[item.char.rarity]}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
         </section>
-      )}
+      </div>
 
-      {/* Wish History */}
-      <section className="bg-[#131620] border border-[#272D3D] p-4 sm:p-5 space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-[#F1EDE4] inline-flex items-center gap-2">
-            <History className="w-4 h-4 text-amber-400" />
-            <span>Wish History</span>
-          </h3>
-          <span className="text-xs font-mono text-slate-400">{save.summonHistory.length} records</span>
+      {/* BOTTOM GENSHIN WISH ACTION BAR */}
+      <footer className="shrink-0 flex flex-wrap items-center justify-between gap-3 pt-1">
+        {/* Left: Shop / Details / History / Last Results */}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            disabled={save.starglitter < 5}
+            onClick={() => {
+              soundFx.buff();
+              onExchangeStarglitter();
+            }}
+            title="Masterless Starglitter: แลก 5 ✦ เป็น 160 Gems"
+            className="min-h-[42px] px-3.5 bg-[#EDE5D4] hover:bg-white disabled:opacity-65 text-[#222634] border-2 border-[#C8B899] font-bold text-xs cursor-pointer transition-colors"
+          >
+            ร้านค้า · ✦ {save.starglitter} {save.starglitter >= 5 ? '(5✦→160)' : ''}
+          </button>
+
+          <button
+            onClick={() => {
+              soundFx.tap();
+              setShowDetailsModal(true);
+            }}
+            className="min-h-[42px] px-3.5 bg-[#EDE5D4] hover:bg-white text-[#222634] border-2 border-[#C8B899] font-bold text-xs cursor-pointer transition-colors"
+          >
+            รายละเอียด &amp; เรทสุ่ม
+          </button>
+
+          <button
+            onClick={() => {
+              soundFx.tap();
+              setShowHistoryModal(true);
+            }}
+            className="min-h-[42px] px-3.5 bg-[#EDE5D4] hover:bg-white text-[#222634] border-2 border-[#C8B899] font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+          >
+            <History className="w-3.5 h-3.5" />
+            <span>ประวัติ ({save.summonHistory.length})</span>
+          </button>
+
+          {lastResults && summonPhase === null && (
+            <button
+              onClick={() => {
+                soundFx.tap();
+                setRevealedCount(lastResults.length);
+                setSummonPhase('REVEAL');
+              }}
+              className="min-h-[42px] px-3.5 bg-[#1B2340] hover:bg-[#253056] text-amber-300 border-2 border-amber-400/70 font-bold text-xs cursor-pointer transition-colors"
+            >
+              ผลสุ่มล่าสุด ({lastResults.length})
+            </button>
+          )}
         </div>
 
-        {save.summonHistory.length === 0 ? (
-          <div className="text-xs text-slate-400 py-4 text-center">ยังไม่มีประวัติการอธิษฐาน</div>
-        ) : (
-          <div className="max-h-52 overflow-y-auto divide-y divide-[#222736] text-xs">
-            {save.summonHistory.slice(0, 40).map((entry) => (
-              <div key={entry.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <span className={`font-mono font-bold mr-2 ${RARITY_COLORS[entry.rarity].text}`}>
-                    [{entry.rarity}]
+        {/* Right: Genshin Cream-Gold Wish x1 & Wish x10 */}
+        <div className="flex items-center gap-2.5 sm:gap-3 ml-auto">
+          <button
+            disabled={!canPull(1)}
+            onClick={() => handleWish(1)}
+            className="min-h-[48px] min-w-[148px] sm:min-w-[176px] px-4 py-1.5 bg-[#EDE5D4] hover:bg-white disabled:opacity-45 text-[#222634] border-2 border-[#D4B475] shadow-[0_4px_14px_rgba(0,0,0,0.45)] flex flex-col items-center justify-center cursor-pointer transition-all"
+          >
+            <span className="text-xs sm:text-sm font-bold leading-tight">อธิษฐาน ×1</span>
+            <span className="text-[11px] font-mono font-bold text-sky-700 tabular-nums inline-flex items-center gap-1">
+              <Star className="w-3 h-3 text-amber-500" />
+              <span>{isMythicBanner && mythicTickets >= 1 ? '× 1 ตั๋ว' : '× 160 GEM'}</span>
+            </span>
+          </button>
+
+          <button
+            disabled={!canPull(10)}
+            onClick={() => handleWish(10)}
+            className={`min-h-[48px] min-w-[164px] sm:min-w-[196px] px-4 py-1.5 bg-gradient-to-b from-[#FFF6D6] via-[#F6DF9B] to-[#E6C265] hover:brightness-105 disabled:opacity-45 text-[#1F2330] border-2 border-amber-300 shadow-[0_6px_18px_rgba(245,158,11,0.35)] flex flex-col items-center justify-center cursor-pointer transition-all ${
+              tutorialStep === 'NEED_SUMMON' ? 'ring-2 ring-yellow-200 animate-pulse' : ''
+            }`}
+          >
+            <span className="text-xs sm:text-sm font-black leading-tight inline-flex items-center gap-1">
+              <Sparkles className="w-3.5 h-3.5 text-amber-700" />
+              <span>อธิษฐาน ×10</span>
+            </span>
+            <span className="text-[11px] font-mono font-bold text-amber-900 tabular-nums">
+              {isMythicBanner && mythicTickets >= 10 ? '× 10 ตั๋ว' : '× 1,600 GEM'}
+            </span>
+          </button>
+        </div>
+      </footer>
+
+      {/* DETAILS & DROP RATES MODAL */}
+      {showDetailsModal && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
+          <div className="w-full max-w-2xl bg-[#111626] border-2 border-[#D9B675] p-4 sm:p-6 space-y-4 max-h-[88dvh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-white/15 pb-3">
+              <h2 className="text-sm sm:text-base font-bold text-amber-300 inline-flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4" />
+                <span>รายละเอียด &amp; อัตราการันตีกาชา</span>
+              </h2>
+              <button
+                onClick={() => {
+                  soundFx.tap();
+                  setShowDetailsModal(false);
+                }}
+                className="w-8 h-8 bg-rose-700 hover:bg-rose-600 text-white flex items-center justify-center cursor-pointer"
+                aria-label="ปิดรายละเอียด"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <ul className="text-xs text-slate-200 space-y-2 bg-[#0B0E1A] border border-white/10 p-3.5 leading-relaxed">
+              <li>• <strong className="text-amber-300">5★ (UR):</strong> โอกาสฐาน 0.6% · <strong>Soft Pity โรล 74+</strong> (+6%/ครั้ง) · การันตี <strong>90 โรล</strong></li>
+              <li>• <strong className="text-emerald-300">ระบบ 50/50:</strong> ตู้ Event ลุ้นตัวหน้าตู้ 50% หากหลุดเรต ตัว UR ถัดไป<strong>การันตีหน้าตู้ 100%</strong> (Pity นับร่วมกันทุกตู้ Event)</li>
+              <li>• <strong className="text-violet-300">4★ (SSR/SR):</strong> รวม 5.1% · การันตีทุก <strong>10 โรล</strong> พร้อม 50/50 หน้าตู้</li>
+              <li>• <strong className="text-pink-300">My-th &amp; Reiwa Event:</strong> ใช้ Event Ticket สุ่มฟรีได้ + สุ่มทุกครั้งรับ <strong>+20 Tokens</strong> สำหรับร้านค้ากิจกรรม</li>
+              <li>• <strong className="text-sky-300">Starglitter (✦):</strong> สุ่มได้ SR+ รับ ✦ ไปแลก Gem เพิ่มได้</li>
+            </ul>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+              {(['UR', 'SSR', 'SR', 'R'] as const).map((rarity) => (
+                <div key={rarity} className="flex items-center justify-between bg-[#0B0E1A] border border-white/10 px-3 py-2">
+                  <span className={`font-mono font-bold ${RARITY_COLORS[rarity].text}`}>{rarity}</span>
+                  <span className="font-mono tabular-nums text-[#F1EDE4] font-bold">
+                    {DEFAULT_GACHA_RATES[rarity]}%
                   </span>
-                  <span className="text-[#F1EDE4] font-medium">{entry.charName}</span>
-                  <span className="text-slate-400 ml-2">· {entry.bannerName}</span>
-                  {entry.pityOutcome && entry.pityOutcome !== 'STANDARD' && (
-                    <span
-                      className={`ml-2 text-[10px] font-mono px-1.5 py-0.5 border ${
-                        entry.pityOutcome === 'LOST_50_50'
-                          ? 'border-rose-500/60 text-rose-300'
-                          : 'border-emerald-500/60 text-emerald-300'
-                      }`}
-                    >
-                      {entry.pityOutcome === 'GUARANTEED'
-                        ? 'GUARANTEED'
-                        : entry.pityOutcome === 'WON_50_50'
-                          ? 'WON 50/50'
-                          : '50/50 LOST'}
-                    </span>
-                  )}
                 </div>
-                <div className="font-mono text-slate-400">
-                  {entry.isNew ? 'NEW UNLOCK' : `Dup (+${entry.shardsGained} Shards)`}
-                  {entry.starglitterGained ? ` · +${entry.starglitterGained}✦` : ''}
-                </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
-        )}
-      </section>
+        </div>
+      )}
+
+      {/* WISH HISTORY MODAL */}
+      {showHistoryModal && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
+          <div className="w-full max-w-3xl bg-[#111626] border-2 border-[#D9B675] p-4 sm:p-6 space-y-3 max-h-[88dvh] flex flex-col">
+            <div className="flex items-center justify-between border-b border-white/15 pb-3 shrink-0">
+              <h2 className="text-sm sm:text-base font-bold text-amber-300 inline-flex items-center gap-2">
+                <History className="w-4 h-4" />
+                <span>ประวัติการอธิษฐาน ({save.summonHistory.length} รายการ)</span>
+              </h2>
+              <button
+                onClick={() => {
+                  soundFx.tap();
+                  setShowHistoryModal(false);
+                }}
+                className="w-8 h-8 bg-rose-700 hover:bg-rose-600 text-white flex items-center justify-center cursor-pointer"
+                aria-label="ปิดประวัติ"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {save.summonHistory.length === 0 ? (
+              <div className="text-xs text-slate-400 py-8 text-center">ยังไม่มีประวัติการอธิษฐาน</div>
+            ) : (
+              <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-white/10 text-xs pr-1">
+                {save.summonHistory.slice(0, 60).map((entry) => (
+                  <div key={entry.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className={`font-mono font-bold mr-2 ${RARITY_COLORS[entry.rarity].text}`}>
+                        [{entry.rarity}]
+                      </span>
+                      <span className="text-[#F1EDE4] font-medium">{entry.charName}</span>
+                      <span className="text-slate-400 ml-2">· {entry.bannerName}</span>
+                      {entry.pityOutcome && entry.pityOutcome !== 'STANDARD' && (
+                        <span
+                          className={`ml-2 text-[10px] font-mono px-1.5 py-0.5 border ${
+                            entry.pityOutcome === 'LOST_50_50'
+                              ? 'border-rose-500/60 text-rose-300'
+                              : 'border-emerald-500/60 text-emerald-300'
+                          }`}
+                        >
+                          {entry.pityOutcome === 'GUARANTEED'
+                            ? 'GUARANTEED'
+                            : entry.pityOutcome === 'WON_50_50'
+                              ? 'WON 50/50'
+                              : '50/50 LOST'}
+                        </span>
+                      )}
+                    </div>
+                    <div className="font-mono text-slate-400">
+                      {entry.isNew ? 'NEW UNLOCK' : `Dup (+${entry.shardsGained} Shards)`}
+                      {entry.starglitterGained ? ` · +${entry.starglitterGained}✦` : ''}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* GENSHIN SHOOTING STAR WISH MODAL */}
       {summonPhase && lastResults && (

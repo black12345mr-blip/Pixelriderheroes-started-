@@ -144,6 +144,7 @@ interface BattleViewProps {
   onToggleHeroForm?: (charId: string, forceMode?: RiderFormMode) => void;
   onOpenMore: () => void;
   onOpenEvent?: () => void;
+  onTransitionToStage?: (subtitle: string, applyStage: () => void) => void;
 }
 
 export const BattleView: React.FC<BattleViewProps> = ({
@@ -158,6 +159,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
   onToggleHeroForm,
   onOpenMore,
   onOpenEvent,
+  onTransitionToStage,
 }) => {
   const [playingFloor, setPlayingFloor] = useState<number>(() => Math.max(1, save.infiniteFloor || 1));
   const stage = useMemo(() => buildInfiniteStage(playingFloor), [playingFloor]);
@@ -1176,6 +1178,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
 
   const stepTurn = useCallback(
     (idx: number, currentRound: number) => {
+      timerRef.current = null;
       if (battleStateRef.current !== 'FIGHTING') return;
       if (isPausedRef.current || isOverlayRef.current) {
         turnCursorRef.current = { idx, round: currentRound };
@@ -1281,7 +1284,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
       setBattleState('FIGHTING');
       battleStateRef.current = 'FIGHTING';
 
-      if (fresh.some((u) => u.side === 'HERO')) {
+      if (!isOverlayRef.current && fresh.some((u) => u.side === 'HERO')) {
         timerRef.current = window.setTimeout(() => {
           stepTurn(0, 1);
         }, 350);
@@ -1311,11 +1314,25 @@ export const BattleView: React.FC<BattleViewProps> = ({
     if (autoAdvanceSec <= 0) {
       setAutoAdvanceSec(null);
       if (resultSummary.outcome === 'VICTORY') {
-        setPlayingFloor((f) => f + 1);
+        const targetStage = buildInfiniteStage(playingFloor + 1);
+        const goNext = () => setPlayingFloor((f) => f + 1);
+        if (onTransitionToStage) {
+          onTransitionToStage(`FLOOR ${playingFloor + 1} · ${targetStage.name}`, goNext);
+        } else {
+          goNext();
+        }
       } else {
-        setPlayingFloor(1);
-        if (playingFloor === 1) {
-          startStageBattle(buildInfiniteStage(1));
+        const targetStage = buildInfiniteStage(1);
+        const goFloorOne = () => {
+          setPlayingFloor(1);
+          if (playingFloor === 1) {
+            startStageBattle(targetStage);
+          }
+        };
+        if (onTransitionToStage) {
+          onTransitionToStage(`FLOOR 1 · ${targetStage.name}`, goFloorOne);
+        } else {
+          goFloorOne();
         }
       }
       return;
@@ -1324,7 +1341,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
       setAutoAdvanceSec((s) => (s !== null ? s - 1 : null));
     }, 1000);
     return () => window.clearTimeout(timer);
-  }, [autoAdvanceSec, isOverlayOpen, playingFloor, resultSummary, startStageBattle]);
+  }, [autoAdvanceSec, isOverlayOpen, onTransitionToStage, playingFloor, resultSummary, startStageBattle]);
 
   // Pause cleanly when overlay panel opens, resume when closed
   const effectiveOverlayOpen = isOverlayOpen;
@@ -2270,14 +2287,27 @@ export const BattleView: React.FC<BattleViewProps> = ({
           onNextStage={() => {
             soundFx.tap();
             setAutoAdvanceSec(null);
-            setPlayingFloor((f) => f + 1);
+            const goNext = () => setPlayingFloor((f) => f + 1);
+            if (onTransitionToStage) {
+              onTransitionToStage(`FLOOR ${playingFloor + 1} · ${nextStage.name}`, goNext);
+            } else {
+              goNext();
+            }
           }}
           onRestartFloorOne={() => {
             soundFx.tap();
             setAutoAdvanceSec(null);
-            setPlayingFloor(1);
-            if (playingFloor === 1) {
-              startStageBattle(buildInfiniteStage(1));
+            const floorOneStage = buildInfiniteStage(1);
+            const goFloorOne = () => {
+              setPlayingFloor(1);
+              if (playingFloor === 1) {
+                startStageBattle(floorOneStage);
+              }
+            };
+            if (onTransitionToStage) {
+              onTransitionToStage(`FLOOR 1 · ${floorOneStage.name}`, goFloorOne);
+            } else {
+              goFloorOne();
             }
           }}
           onGoToTeam={() => {

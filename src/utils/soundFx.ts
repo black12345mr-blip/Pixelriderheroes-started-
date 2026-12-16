@@ -495,6 +495,14 @@ class SoundFxEngine {
     this.tone(784, 0.12, 'square', 0.06, 0.12, 'ui');
   }
 
+  transitionCue() {
+    this.unlockAudio(true);
+    this.tone(392, 0.07, 'triangle', 0.036, 0, 'ui');
+    this.tone(523, 0.07, 'triangle', 0.038, 0.07, 'ui');
+    this.tone(659, 0.09, 'triangle', 0.04, 0.14, 'ui');
+    this.tone(784, 0.14, 'square', 0.035, 0.21, 'ui');
+  }
+
   // ---- BATTLE COMBAT SFX ----
   attack() {
     this.tone(240, 0.06, 'sawtooth', 0.05, 0, 'sfx');
