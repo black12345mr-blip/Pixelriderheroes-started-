@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="th" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Pixel Rider" />
+    <meta name="theme-color" content="#0B0C10" />
+    <title>Pixel Rider — Pixel Art Idle Turn-Based RPG</title>
+    <meta
+      name="description"
+      content="Pixel Art Idle Turn-Based RPG featuring 20 collectible riders, 5-state pixel sprite animations, 3-hero tactical teams, and boss battles."
+    />
+    <meta property="og:title" content="Pixel Rider — Pixel Art Idle Turn-Based RPG" />
+    <meta
+      property="og:description"
+      content="Pixel Art Idle Turn-Based RPG featuring 20 collectible riders, 5-state pixel sprite animations, 3-hero tactical teams, and boss battles."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Silkscreen:wght@400;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body
+    style="background-color: #090b10; color: #f1ede4; margin: 0"
+    class="bg-[#0B0C10] text-[#F1EDE4] antialiased selection:bg-[#D4AF37]/30 selection:text-[#FDE68A]"
+  >
+    <div id="root"></div>
+    <div
+      id="boot-fallback"
+      style="display: none; min-height: 100vh; padding: 24px; font-family: system-ui, sans-serif; max-width: 560px; margin: 0 auto;"
+    >
+      <div style="border: 2px solid #eab308; background: #121522; padding: 20px; border-radius: 6px;">
+        <h2 style="margin: 0 0 8px; color: #fde047; font-size: 18px;">Pixel Rider โหลดไม่สำเร็จ</h2>
+        <p id="boot-fallback-msg" style="margin: 0 0 12px; color: #cbd5e1; font-size: 14px; line-height: 1.6;">
+          หากเปิดบน GitHub Pages แล้วค้างหน้านี้ สาเหตุคือ GitHub กำลังเสิร์ฟไฟล์ต้นฉบับ (.tsx) แทนไฟล์ที่ Build แล้ว
+        </p>
+        <ol style="margin: 0; padding-left: 18px; color: #94a3b8; font-size: 13px; line-height: 1.6;">
+          <li>ตรวจว่าอัปโหลดโค้ดล่าสุด (รวมโฟลเดอร์ <code>.github/workflows</code>) ขึ้น GitHub แล้ว</li>
+          <li>เข้า Repo → <strong>Settings → Pages → Source</strong> เปลี่ยนเป็น <strong>GitHub Actions</strong></li>
+          <li>หรือ Deploy ผ่าน <strong>Vercel</strong> (Preset: Vite) ได้เลยทันทีโดยไม่ต้องตั้งค่าเพิ่ม</li>
+        </ol>
+      </div>
+    </div>
+    <script>
+      (function () {
+        var timer = window.setTimeout(function () {
+          var root = document.getElementById('root');
+          var box = document.getElementById('boot-fallback');
+          if (root && !root.getAttribute('data-mounted') && box) {
+            box.style.display = 'block';
+          }
+        }, 2500);
+        window.addEventListener('error', function (e) {
+          var root = document.getElementById('root');
+          var box = document.getElementById('boot-fallback');
+          var msg = document.getElementById('boot-fallback-msg');
+          if (root && !root.getAttribute('data-mounted') && box && msg) {
+            window.clearTimeout(timer);
+            box.style.display = 'block';
+            msg.textContent = 'Error: ' + (e && e.message ? e.message : 'Script load failed');
+          }
+        });
+      })();
+    </script>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
