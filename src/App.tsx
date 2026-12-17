@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Backpack, BookOpen, Compass, Gift, HelpCircle, Lock, LogOut, MonitorSmartphone, MoreHorizontal, Plus, RotateCcw, Shield, SlidersHorizontal, Smartphone, Sparkles, Swords, Ticket, Users, Volume2, VolumeX, X } from 'lucide-react';
 import { User as FirebaseUser } from 'firebase/auth';
+import { isFirestoreOfflineError } from './firebase';
 import { AuthModal } from './components/AuthModal';
 import { BattleView } from './components/BattleView';
 import { CodexView } from './components/CodexView';
@@ -383,30 +384,41 @@ export default function App() {
           : loadSaveState(getAccountStorageKey(null));
 
         if (user.emailVerified) {
-          try {
-            setSyncStatus('SYNCING');
-            const cloudSave = await loadCloudSave(user.uid);
-            if (!active) return;
-            if (cloudSave) {
-              setSave(cloudSave);
-              persistSaveState(cloudSave, accountKey);
-              setSyncStatus('SYNCED');
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            setSyncStatus('ERROR');
+            setSyncError('ไม่สามารถเชื่อมต่อคลาวด์ได้ชั่วคราว (กำลังใช้เซฟในเครื่อง)');
+          } else {
+            try {
+              setSyncStatus('SYNCING');
+              const cloudSave = await loadCloudSave(user.uid);
+              if (!active) return;
+              if (cloudSave) {
+                setSave(cloudSave);
+                persistSaveState(cloudSave, accountKey);
+                setSyncStatus('SYNCED');
+                return;
+              }
+              const nextSave =
+                baseLocal.playerName === 'Commander' && user.displayName
+                  ? { ...baseLocal, playerName: user.displayName.slice(0, 64) }
+                  : baseLocal;
+              setSave(nextSave);
+              persistSaveState(nextSave, accountKey);
+              const session = userToAuthSession(user, false);
+              await syncCloudSave(session, nextSave);
+              if (active) setSyncStatus('SYNCED');
               return;
-            }
-            const nextSave =
-              baseLocal.playerName === 'Commander' && user.displayName
-                ? { ...baseLocal, playerName: user.displayName.slice(0, 64) }
-                : baseLocal;
-            setSave(nextSave);
-            persistSaveState(nextSave, accountKey);
-            const session = userToAuthSession(user, false);
-            await syncCloudSave(session, nextSave);
-            if (active) setSyncStatus('SYNCED');
-            return;
-          } catch (err) {
-            if (active) {
-              setSyncStatus('ERROR');
-              setSyncError(err instanceof Error ? err.message : 'ไม่สามารถซิงค์คลาวด์ได้');
+            } catch (err) {
+              if (active) {
+                setSyncStatus('ERROR');
+                setSyncError(
+                  isFirestoreOfflineError(err)
+                    ? 'ไม่สามารถเชื่อมต่อคลาวด์ได้ชั่วคราว (กำลังใช้เซฟในเครื่อง)'
+                    : err instanceof Error
+                      ? err.message
+                      : 'ไม่สามารถซิงค์คลาวด์ได้'
+                );
+              }
             }
           }
         } else {
@@ -505,7 +517,9 @@ export default function App() {
       skipNextCloudSyncRef.current = false;
       return;
     }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     const timer = window.setTimeout(async () => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
       try {
         setSyncStatus('SYNCING');
         setSyncError(null);
@@ -513,7 +527,13 @@ export default function App() {
         setSyncStatus(res === 'SYNCED' ? 'SYNCED' : 'LOCAL_ONLY');
       } catch (err) {
         setSyncStatus('ERROR');
-        setSyncError(err instanceof Error ? err.message : 'ไม่สามารถซิงค์คลาวด์ได้');
+        setSyncError(
+          isFirestoreOfflineError(err)
+            ? 'ไม่สามารถเชื่อมต่อคลาวด์ได้ชั่วคราว (กำลังใช้เซฟในเครื่อง)'
+            : err instanceof Error
+              ? err.message
+              : 'ไม่สามารถซิงค์คลาวด์ได้'
+        );
       }
     }, 2500);
     return () => window.clearTimeout(timer);
@@ -1267,11 +1287,19 @@ export default function App() {
   const handleManualCloudSync = async () => {
     if (authSession.mode !== 'FIREBASE' || !authSession.emailVerified) return;
     setSyncStatus('SYNCING');
+    setSyncError(null);
     try {
       await syncCloudSave(authSession, save);
       setSyncStatus('SYNCED');
     } catch (err) {
       setSyncStatus('ERROR');
+      setSyncError(
+        isFirestoreOfflineError(err)
+          ? 'ไม่สามารถเชื่อมต่อคลาวด์ได้ชั่วคราว (กำลังใช้เซฟในเครื่อง)'
+          : err instanceof Error
+            ? err.message
+            : 'ไม่สามารถซิงค์คลาวด์ได้'
+      );
       throw err;
     }
   };
