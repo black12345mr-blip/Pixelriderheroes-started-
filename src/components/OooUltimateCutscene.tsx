@@ -11,6 +11,7 @@ import {
   UltimateTargetEnemy,
 } from './CutsceneEffects';
 import { PixelSprite } from './PixelSprite';
+import { OooImpactVfx } from './OooImpactVfx';
 
 export type OooUltimatePhase = 'SCAN' | 'RINGS' | 'CUTIN' | 'STRIKE' | 'IMPACT';
 
@@ -1028,12 +1029,9 @@ export const OooUltimateCutscene: React.FC<OooUltimateCutsceneProps> = ({
 
                 {phase === 'STRIKE' && strikeHit && (
                   <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-30">
-                    <div
-                      className="w-28 h-28 sm:w-44 sm:h-44 rounded-full border-4 border-emerald-300 animate-shockwave"
-                      style={{
-                        background:
-                          'radial-gradient(circle, rgba(255,255,255,0.95) 0%, rgba(250,204,21,0.85) 36%, rgba(34,197,94,0.65) 62%, rgba(239,68,68,0.22) 82%, transparent 100%)',
-                      }}
+                    <OooImpactVfx
+                      kind={idx === 0 ? 'OOO_SCANNING_FINISHER' : 'OOO_PIERCE_KICK'}
+                      sizeClassName={idx === 0 ? 'w-44 h-44 sm:w-56 sm:h-56' : 'w-32 h-32 sm:w-40 sm:h-40'}
                     />
                   </div>
                 )}

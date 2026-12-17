@@ -17,6 +17,7 @@ import {
   combineChessComponents,
 } from '../data/riderChessData';
 import { AnimState, EnemyDefinition } from '../types/game';
+import { OooVfxKind, resolveOooOnHitVfxKind } from '../components/OooImpactVfx';
 
 export const CHESS_ROWS = 6; // 0..2 = Enemy half, 3..5 = Player half
 export const CHESS_COLS = 7;
@@ -107,6 +108,7 @@ export interface ChessCombatVfx {
   toCol: number;
   color: string;
   kind: 'SLASH' | 'BEAM' | 'SKILL_BURST' | 'HEAL';
+  customVfxKind?: OooVfxKind;
   ttl: number;
 }
 
@@ -903,6 +905,19 @@ export function stepChessCombat(prev: ChessCombatState, dtMs: number): ChessComb
         }
       } else if (abilityType === 'TEAM_HEAL_NUKE') {
         applyDamageToUnit(unit, target, baseAbilityDmg, true, false, state);
+        if (unit.charId === 'PR-005') {
+          state.vfx.push({
+            id: `vfx-${Date.now()}-${Math.random()}`,
+            fromRow: unit.row,
+            fromCol: unit.col,
+            toRow: target.row,
+            toCol: target.col,
+            color: '#FACC15',
+            kind: 'SKILL_BURST',
+            customVfxKind: 'OOO_SCANNING_FINISHER',
+            ttl: 0.52,
+          });
+        }
         const allies = units.filter((a) => a.side === unit.side && a.hp > 0);
         for (const ally of allies) {
           const healAmt = Math.round(ally.maxHp * 0.2 * apMult);
@@ -997,7 +1012,14 @@ export function stepChessCombat(prev: ChessCombatState, dtMs: number): ChessComb
         const isReiwaProc = unit.reiwaBonusPct > 0 && unit.hitCounter % 3 === 0;
         const dmg = isReiwaProc ? unit.atk * (1 + unit.reiwaBonusPct / 100) : unit.atk;
 
-        unit.anim = unit.range > 1 ? 'ATTACK' : 'SLASH';
+        unit.anim =
+          unit.charId === 'PR-005'
+            ? unit.hitCounter % 3 === 0
+              ? 'SLASH'
+              : 'ATTACK'
+            : unit.range > 1
+              ? 'ATTACK'
+              : 'SLASH';
         unit.animTimer = 0.28;
         unit.mana = Math.min(unit.maxMana, unit.mana + 12);
 
@@ -1011,7 +1033,16 @@ export function stepChessCombat(prev: ChessCombatState, dtMs: number): ChessComb
           toCol: target.col,
           color: unit.range > 1 ? (unit.side === 'PLAYER' ? '#38BDF8' : '#FB7185') : '#FDE047',
           kind: unit.range > 1 ? 'BEAM' : 'SLASH',
-          ttl: 0.24,
+          ...(unit.charId === 'PR-005'
+            ? {
+                customVfxKind: resolveOooOnHitVfxKind({
+                  action: 'BASIC',
+                  isCrit: unit.hitCounter % 3 === 0,
+                  hitIndex: unit.hitCounter,
+                }),
+              }
+            : {}),
+          ttl: unit.charId === 'PR-005' ? 0.44 : 0.24,
         });
       }
     } else {

@@ -646,6 +646,88 @@
   animation: shockwaveExpand 0.48s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+@keyframes oooMedalFly {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.45) rotate(0deg);
+  }
+  20% {
+    opacity: 1;
+    transform: translate(calc(var(--mx, 28px) * 0.45), calc(var(--my, -24px) * 0.45)) scale(1.15) rotate(calc(var(--mr, 180deg) * 0.4));
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--mx, 28px), var(--my, -24px)) scale(0.85) rotate(var(--mr, 180deg));
+  }
+}
+
+.animate-ooo-medal-fly {
+  animation: oooMedalFly 0.56s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes oooStunOrbit {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 6px) scale(0.6);
+  }
+  25% {
+    opacity: 1;
+    transform: translate(-50%, -2px) scale(1.08);
+  }
+  75% {
+    opacity: 1;
+    transform: translate(-50%, -5px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -10px) scale(0.9);
+  }
+}
+
+.animate-ooo-stun-orbit {
+  animation: oooStunOrbit 0.56s ease-out forwards;
+}
+
+@keyframes oooPierceThrust {
+  0% {
+    opacity: 0;
+    transform: translateX(-22px) scaleX(0.4) scaleY(0.8);
+  }
+  30% {
+    opacity: 1;
+    transform: translateX(4px) scaleX(1.14) scaleY(1.06);
+  }
+  75% {
+    opacity: 1;
+    transform: translateX(6px) scaleX(1.04) scaleY(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(12px) scaleX(1.2) scaleY(0.92);
+  }
+}
+
+.animate-ooo-pierce-thrust {
+  animation: oooPierceThrust 0.48s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes oooChainFlash {
+  0%, 100% {
+    opacity: 0.4;
+    transform: scale(0.82);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1.18);
+  }
+}
+
+.animate-ooo-chain-flash {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: oooChainFlash 0.28s ease-out infinite;
+}
+
 @keyframes arenaShake {
   0%, 100% {
     transform: translate3d(0, 0, 0);
@@ -1434,6 +1516,10 @@
   .animate-hit-shake,
   .animate-vfx-impact,
   .animate-shockwave,
+  .animate-ooo-medal-fly,
+  .animate-ooo-stun-orbit,
+  .animate-ooo-pierce-thrust,
+  .animate-ooo-chain-flash,
   .animate-arena-shake,
   .animate-beam-hero,
   .animate-beam-enemy,

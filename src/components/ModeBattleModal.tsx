@@ -14,8 +14,18 @@ import {
 import { computeHeroStats, getResearchBonusPct } from '../utils/gameLogic';
 import { soundFx } from '../utils/soundFx';
 import { ArenaBeamFx, ArenaBeamFxProps, PixelImpactVfx, PixelSprite, VfxKind } from './PixelSprite';
+import { resolveOooAttackAnim, resolveOooOnHitVfxKind } from './OooImpactVfx';
 import { hasCinematicUltimate, UltimateCutscene } from './UltimateCutscene';
 import { PixelExplosionEffect, UltimateTargetEnemy } from './CutsceneEffects';
+import { BattleBuffStrip, HeroBuffDetailModal, HeroBuffInspectorTarget } from './BuffIcon';
+import { BuffIconId, resolveRiderBuffProfile } from '../data/buffSystem';
+import {
+  applyShieldDamageAbsorption,
+  buildUnitActiveBuffBadges,
+  computeTeamAuraSummary,
+  INITIAL_BUFF_TRACKERS,
+  UnitBuffTrackers,
+} from '../utils/combatBuffEngine';
 
 export interface RivalRiderEnemy {
   uid: string;
@@ -50,7 +60,7 @@ export interface ModeBattleConfig {
   onCancel: () => void;
 }
 
-interface CombatUnit {
+interface CombatUnit extends UnitBuffTrackers {
   uid: string;
   side: 'HERO' | 'ENEMY';
   name: string;
@@ -160,6 +170,7 @@ export const ModeBattleModal: React.FC<{
     onDone: () => void;
   } | null>(null);
   const [logs, setLogs] = useState<string[]>([`▶ เริ่มการต่อสู้: ${config.stageTitle}`]);
+  const [inspectBuffTarget, setInspectBuffTarget] = useState<{ uid: string; focusBuffId?: BuffIconId } | null>(null);
 
   const blessingTotals = useMemo(() => {
     const list = config.blessings || [];
@@ -189,6 +200,7 @@ export const ModeBattleModal: React.FC<{
   const timerRef = useRef<number | null>(null);
   const heroDmgRef = useRef<Record<string, number>>({});
   const ultAudioUsedInStageRef = useRef(false);
+  const oooHitCountRef = useRef<Record<string, number>>({});
 
   autoRef.current = autoBattle;
   pausedRef.current = isPaused;
@@ -265,6 +277,9 @@ export const ModeBattleModal: React.FC<{
       const formMode: RiderFormMode = prog.formUnlocked && prog.activeForm === 'FINAL' ? 'FINAL' : 'BASE';
       const isMuteki = char.id === 'PR-020M';
       const st = computeHeroStats(char, prog, save.inventory, save.base?.research);
+      const profile = resolveRiderBuffProfile(char, formMode);
+      const ironDefMult = profile.passive === 'IRON_BODY' ? 1.1 : 1;
+      const masteryCritAdd = profile.passive === 'TACTICAL_MASTERY' ? 10 : 0;
       const maxHp = Math.max(100, Math.round(st.hp * hpMult));
       heroes.push({
         uid: `m-hero-${char.id}-${idx}`,
@@ -276,9 +291,9 @@ export const ModeBattleModal: React.FC<{
         maxHp,
         hp: Math.max(1, Math.round(maxHp * hpRatio)),
         atk: Math.max(30, Math.round(st.atk * atkMult)),
-        def: Math.max(10, Math.round(st.def * defMult)),
+        def: Math.max(10, Math.round(st.def * defMult * ironDefMult)),
         spd: Math.max(40, Math.round(st.spd * spdMult)),
-        critRatePct: st.critRatePct,
+        critRatePct: (st.critRatePct ?? 16) + masteryCritAdd,
         critDmgPct: st.critDmgPct,
         energy: Math.min(
           100,
@@ -294,6 +309,7 @@ export const ModeBattleModal: React.FC<{
         atkBuffPct: 0,
         atkBuffTurns: 0,
         invincibleTurns: isMuteki ? 1 : 0,
+        ...INITIAL_BUFF_TRACKERS,
         anim: 'IDLE',
       });
     });
@@ -323,6 +339,7 @@ export const ModeBattleModal: React.FC<{
           atkBuffPct: 0,
           atkBuffTurns: 0,
           invincibleTurns: 0,
+          ...INITIAL_BUFF_TRACKERS,
           anim: 'IDLE',
         });
       });
@@ -349,6 +366,7 @@ export const ModeBattleModal: React.FC<{
           atkBuffPct: 0,
           atkBuffTurns: 0,
           invincibleTurns: 0,
+          ...INITIAL_BUFF_TRACKERS,
           anim: 'IDLE',
         });
       });
@@ -402,13 +420,17 @@ export const ModeBattleModal: React.FC<{
       const actor = all[idx];
       const char = actor.charDef!;
       const prog = save.heroes[char.id];
+      const teamAuras = computeTeamAuraSummary(all.filter((u) => u.side === 'HERO' && u.hp > 0));
       const skillScale = 1 + ((prog?.skillLevel || 1) - 1) * 0.08;
-      const atkBonus = 1 + (actor.atkBuffPct + (actor.epiphanyTurns > 0 ? 30 : 0)) / 100;
+      const atkBonus = 1 + (actor.atkBuffPct + teamAuras.atkPct + (actor.epiphanyTurns > 0 ? 30 : 0)) / 100;
       const effAtk = actor.atk * atkBonus;
       const effSkills = getEffectiveSkills(char, actor.formMode || 'BASE');
-      const passiveCritAdd = char.id === 'PR-020M' ? 0.15 : 0;
+      const passiveCritAdd =
+        (char.id === 'PR-020M' ? 0.15 : 0) +
+        (actor.critBuffTurns > 0 ? actor.critBuffPct / 100 : 0) +
+        teamAuras.critPct / 100;
       const critChance = Math.min(0.95, (actor.critRatePct ?? 16) / 100 + blessingTotals.critPct / 100 + passiveCritAdd);
-      const critMult = (actor.critDmgPct ?? 150) / 100;
+      const critMult = ((actor.critDmgPct ?? 150) + teamAuras.critDmgPct) / 100;
 
       const skill =
         action === 'ULTIMATE'
@@ -430,29 +452,55 @@ export const ModeBattleModal: React.FC<{
       const spdScale = speedRef.current;
       const isOffensiveSkill = skill.target === 'ALL_ENEMIES' || skill.target === 'SINGLE_ENEMY';
 
+      // Start-of-turn Regen / HoT & Recovery Aura ticks
+      const totalRegenPct = (actor.regenTurns > 0 ? actor.regenPct : 0) + teamAuras.regenPct;
+      const startTurnHeal =
+        totalRegenPct > 0 && actor.hp < actor.maxHp
+          ? Math.max(12, Math.round((actor.maxHp * totalRegenPct) / 100))
+          : 0;
+      if (startTurnHeal > 0) {
+        spawnPopup(actor.uid, `+${startTurnHeal} HoT`, 'heal');
+      }
+
       // GUARD immediate path
       if (action === 'GUARD') {
         soundFx.buff('sfx');
         apRef.current = Math.min(3, apRef.current + 1);
         setTeamAp(apRef.current);
+        const guardShield = Math.round(actor.maxHp * 0.14);
         const nextUnits = all.map((u) => ({ ...u }));
         nextUnits[idx] = {
           ...nextUnits[idx],
-          energy: Math.min(100, nextUnits[idx].energy + 25),
-          stress: Math.max(0, nextUnits[idx].stress - 22),
+          hp: Math.min(nextUnits[idx].maxHp, nextUnits[idx].hp + startTurnHeal),
+          energy: Math.min(
+            100,
+            nextUnits[idx].energy + 25 + (nextUnits[idx].energyRegenTurns > 0 ? nextUnits[idx].energyRegenAmt : 0)
+          ),
+          stress: Math.max(0, nextUnits[idx].stress - 22 - teamAuras.stressCalmPct),
           defBuffPct: Math.max(nextUnits[idx].defBuffPct, 25),
           defBuffTurns: 2,
+          shieldHp: Math.max(nextUnits[idx].shieldHp, guardShield),
+          maxShieldHp: Math.max(nextUnits[idx].maxShieldHp, guardShield),
           epiphanyTurns: Math.max(0, nextUnits[idx].epiphanyTurns - 1),
           atkBuffTurns: Math.max(0, nextUnits[idx].atkBuffTurns - 1),
+          spdBuffTurns: Math.max(0, nextUnits[idx].spdBuffTurns - 1),
+          critBuffTurns: Math.max(0, nextUnits[idx].critBuffTurns - 1),
+          regenTurns: Math.max(0, nextUnits[idx].regenTurns - 1),
+          energyRegenTurns: Math.max(0, nextUnits[idx].energyRegenTurns - 1),
+          immunityTurns: Math.max(0, nextUnits[idx].immunityTurns - 1),
           invincibleTurns: Math.max(0, nextUnits[idx].invincibleTurns - 1),
           skillCooldown: Math.max(0, nextUnits[idx].skillCooldown - 1),
         };
         if (nextUnits[idx].atkBuffTurns === 0) nextUnits[idx].atkBuffPct = 0;
+        if (nextUnits[idx].spdBuffTurns === 0) nextUnits[idx].spdBuffPct = 0;
+        if (nextUnits[idx].critBuffTurns === 0) nextUnits[idx].critBuffPct = 0;
+        if (nextUnits[idx].regenTurns === 0) nextUnits[idx].regenPct = 0;
+        if (nextUnits[idx].energyRegenTurns === 0) nextUnits[idx].energyRegenAmt = 0;
         unitsRef.current = nextUnits;
         setUnitAnim(actor.uid, 'SKILL', Math.round(520 / spdScale));
-        spawnPopup(actor.uid, 'GUARD +1 AP', 'buff');
+        spawnPopup(actor.uid, `SHLD+${guardShield} · +1 AP`, 'buff');
         spawnVfx(actor.uid, 'SHIELD');
-        pushLog(`🛡 ${actor.name} Guard (+1 AP, ลด Stress)`);
+        pushLog(`🛡 ${actor.name} Guard (Shield +${guardShield}, +1 AP, ลด Stress)`);
 
         timerRef.current = window.setTimeout(() => {
           if (outcomeRef.current !== 'FIGHTING') return;
@@ -463,6 +511,12 @@ export const ModeBattleModal: React.FC<{
 
       // Prepare actor AP / Energy / Cooldowns
       const preUnits = all.map((u) => ({ ...u }));
+      if (startTurnHeal > 0) {
+        preUnits[idx].hp = Math.min(preUnits[idx].maxHp, preUnits[idx].hp + startTurnHeal);
+      }
+      if (preUnits[idx].energyRegenTurns > 0) {
+        preUnits[idx].energy = Math.min(100, preUnits[idx].energy + preUnits[idx].energyRegenAmt);
+      }
       if (action === 'BASIC') {
         apRef.current = Math.min(3, apRef.current + 1);
         preUnits[idx].energy = Math.min(100, preUnits[idx].energy + 25);
@@ -477,13 +531,23 @@ export const ModeBattleModal: React.FC<{
 
       preUnits[idx] = {
         ...preUnits[idx],
+        stress: Math.max(0, preUnits[idx].stress - teamAuras.stressCalmPct),
         epiphanyTurns: Math.max(0, preUnits[idx].epiphanyTurns - 1),
         atkBuffTurns: Math.max(0, preUnits[idx].atkBuffTurns - 1),
         defBuffTurns: Math.max(0, preUnits[idx].defBuffTurns - 1),
+        spdBuffTurns: Math.max(0, preUnits[idx].spdBuffTurns - 1),
+        critBuffTurns: Math.max(0, preUnits[idx].critBuffTurns - 1),
+        regenTurns: Math.max(0, preUnits[idx].regenTurns - 1),
+        energyRegenTurns: Math.max(0, preUnits[idx].energyRegenTurns - 1),
+        immunityTurns: Math.max(0, preUnits[idx].immunityTurns - 1),
         invincibleTurns: Math.max(0, preUnits[idx].invincibleTurns - 1),
       };
       if (preUnits[idx].atkBuffTurns === 0) preUnits[idx].atkBuffPct = 0;
       if (preUnits[idx].defBuffTurns === 0) preUnits[idx].defBuffPct = 0;
+      if (preUnits[idx].spdBuffTurns === 0) preUnits[idx].spdBuffPct = 0;
+      if (preUnits[idx].critBuffTurns === 0) preUnits[idx].critBuffPct = 0;
+      if (preUnits[idx].regenTurns === 0) preUnits[idx].regenPct = 0;
+      if (preUnits[idx].energyRegenTurns === 0) preUnits[idx].energyRegenAmt = 0;
       if (action !== 'ACTIVE') {
         preUnits[idx].skillCooldown = Math.max(0, preUnits[idx].skillCooldown - 1);
       }
@@ -498,13 +562,22 @@ export const ModeBattleModal: React.FC<{
         ultAudioUsedInStageRef.current = true;
       }
 
+      const oooHitIdx =
+        char.id === 'PR-005'
+          ? (oooHitCountRef.current[actor.uid] = (oooHitCountRef.current[actor.uid] || 0) + 1)
+          : 0;
+
       // Multi-phase Pose Choreography
       if (action === 'BASIC') {
         soundFx.attack();
+        const basicPose =
+          char.id === 'PR-005'
+            ? resolveOooAttackAnim({ action: 'BASIC', hitCount: oooHitIdx, formMode: actor.formMode })
+            : 'ATTACK';
         setUnitAnim(actor.uid, 'DASH', Math.round(280 / spdScale));
         window.setTimeout(() => {
           if (outcomeRef.current !== 'FIGHTING') return;
-          setUnitAnim(actor.uid, 'ATTACK', Math.round(520 / spdScale));
+          setUnitAnim(actor.uid, basicPose, Math.round(520 / spdScale));
         }, Math.round(120 / spdScale));
       } else if (action === 'ACTIVE') {
         soundFx.skill();
@@ -560,24 +633,51 @@ export const ModeBattleModal: React.FC<{
             if (u.side === 'HERO' && u.hp > 0) {
               const healAmt = Math.round((effAtk * 1.15 + u.maxHp * 0.14) * ((skill.healPercent || 22) / 22));
               sampleHeal = healAmt;
-              spawnPopup(u.uid, `+${healAmt}`, 'heal');
+              spawnPopup(u.uid, `+${healAmt} · CLEANSE · HoT`, 'heal');
               spawnVfx(u.uid, 'SHIELD');
-              return { ...u, hp: Math.min(u.maxHp, u.hp + healAmt) };
+              return {
+                ...u,
+                hp: Math.min(u.maxHp, u.hp + healAmt),
+                defDebuffPct: 0,
+                defDebuffTurns: 0,
+                stress: Math.max(0, u.stress - 20),
+                regenPct: Math.max(u.regenPct, 8),
+                regenTurns: Math.max(u.regenTurns, 2),
+              };
             }
             return u;
           });
-          pushLog(`💚 ${actor.name} ใช้ ${displaySkillName} ฟื้นฟูทีม +${sampleHeal}`);
+          pushLog(`💚 ${actor.name} ใช้ ${displaySkillName} ฟื้นฟูทีม +${sampleHeal} · Cleanse & HoT 2T`);
         } else if (skill.target === 'TEAM_DEF_BUFF' || skill.target === 'TEAM_ATK_BUFF' || skill.target === 'SELF_SHIELD') {
           soundFx.buff('sfx');
           const pct = skill.buffPercent || 22;
+          const turns = skill.buffTurns || 2;
           nextUnits = nextUnits.map((u) => {
             if (u.side !== 'HERO' || u.hp <= 0) return u;
             if (skill.target === 'SELF_SHIELD' && u.uid !== actor.uid) return u;
-            spawnPopup(u.uid, skill.target === 'TEAM_ATK_BUFF' ? `ATK+${pct}%` : `DEF+${pct}%`, 'buff');
             spawnVfx(u.uid, 'SHIELD');
-            return skill.target === 'TEAM_ATK_BUFF'
-              ? { ...u, atkBuffPct: Math.max(u.atkBuffPct, pct), atkBuffTurns: skill.buffTurns || 2 }
-              : { ...u, defBuffPct: Math.max(u.defBuffPct, pct), defBuffTurns: skill.buffTurns || 2 };
+            if (skill.target === 'TEAM_ATK_BUFF') {
+              spawnPopup(u.uid, `ATK+${pct}% · CRIT+15%`, 'buff');
+              return {
+                ...u,
+                atkBuffPct: Math.max(u.atkBuffPct, pct),
+                atkBuffTurns: turns,
+                spdBuffPct: Math.max(u.spdBuffPct, 15),
+                spdBuffTurns: turns,
+                critBuffPct: Math.max(u.critBuffPct, 15),
+                critBuffTurns: turns,
+              };
+            }
+            const shieldAmt = Math.round(u.maxHp * 0.24);
+            spawnPopup(u.uid, `SHLD+${shieldAmt} · DEF+${pct}%`, 'buff');
+            return {
+              ...u,
+              defBuffPct: Math.max(u.defBuffPct, pct),
+              defBuffTurns: turns,
+              shieldHp: Math.max(u.shieldHp, shieldAmt),
+              maxShieldHp: Math.max(u.maxShieldHp, shieldAmt),
+              immunityTurns: Math.max(u.immunityTurns, skill.target === 'TEAM_DEF_BUFF' ? 2 : 1),
+            };
           });
           pushLog(`✦ ${actor.name} ใช้ ${displaySkillName}`);
         } else {
@@ -593,7 +693,7 @@ export const ModeBattleModal: React.FC<{
           const heroVfx = getElementVfxKind(char.element, false);
           let anyCrit = false;
 
-          targets.forEach((t) => {
+          targets.forEach((t, targetOrder) => {
             const isCrit = Math.random() < critChance;
             if (isCrit) anyCrit = true;
             const targetEl = t.enemyDef?.element || t.charDef?.element;
@@ -626,9 +726,22 @@ export const ModeBattleModal: React.FC<{
                     }
                   : {}),
               };
+              const resolvedVfx: VfxKind =
+                char.id === 'PR-005'
+                  ? resolveOooOnHitVfxKind({
+                      action: action === 'ULTIMATE' ? 'ULTIMATE' : action === 'ACTIVE' ? 'ACTIVE' : 'BASIC',
+                      formMode: actor.formMode,
+                      isCrit,
+                      isWeak: elMult > 1,
+                      hitIndex: oooHitIdx,
+                      targetIndex: targetOrder,
+                    })
+                  : isCrit
+                    ? 'CRIT_BURST'
+                    : heroVfx;
               setUnitAnim(t.uid, 'DAMAGE', Math.round(380 / spdScale));
               spawnPopup(t.uid, `${isCrit ? 'CRIT! ' : elMult > 1 ? 'WEAK! ' : ''}-${dmg}`, isCrit ? 'crit' : 'damage');
-              spawnVfx(t.uid, isCrit ? 'CRIT_BURST' : heroVfx);
+              spawnVfx(t.uid, resolvedVfx);
             }
           });
           if (anyCrit && action === 'BASIC') {
@@ -640,13 +753,19 @@ export const ModeBattleModal: React.FC<{
         if (skill.grantsSelfInvincibleTurns && skill.grantsSelfInvincibleTurns > 0) {
           const aIdx = nextUnits.findIndex((u) => u.uid === actor.uid);
           if (aIdx !== -1 && nextUnits[aIdx].hp > 0) {
+            const aegisShield = Math.round(nextUnits[aIdx].maxHp * 0.35);
             nextUnits[aIdx] = {
               ...nextUnits[aIdx],
               invincibleTurns: Math.max(nextUnits[aIdx].invincibleTurns, skill.grantsSelfInvincibleTurns),
+              immunityTurns: Math.max(nextUnits[aIdx].immunityTurns, 2),
+              shieldHp: Math.max(nextUnits[aIdx].shieldHp, aegisShield),
+              maxShieldHp: Math.max(nextUnits[aIdx].maxShieldHp, aegisShield),
+              energyRegenAmt: Math.max(nextUnits[aIdx].energyRegenAmt, 15),
+              energyRegenTurns: Math.max(nextUnits[aIdx].energyRegenTurns, 2),
             };
             spawnVfx(actor.uid, 'SHIELD');
-            spawnPopup(actor.uid, 'INVINCIBLE! 0 DMG', 'buff');
-            pushLog(`★ ${actor.name} เข้าสู่สถานะอมตะ MUTEKI (${skill.grantsSelfInvincibleTurns} เทิร์น)!`);
+            spawnPopup(actor.uid, 'AEGIS · INVINCIBLE!', 'buff');
+            pushLog(`★ ${actor.name} เข้าสู่สถานะอมตะ MUTEKI + Aegis Shield (${skill.grantsSelfInvincibleTurns} เทิร์น)!`);
           }
         }
         if (skill.teamAtkBuffPercent && skill.teamAtkBuffPercent > 0) {
@@ -804,9 +923,13 @@ export const ModeBattleModal: React.FC<{
         if (nextUnits[idx].defDebuffTurns === 0) nextUnits[idx].defDebuffPct = 0;
       }
 
+      const enemyHitTeamAuras = computeTeamAuraSummary(aliveHeroes);
       targets.forEach((t) => {
         const tIdx = nextUnits.findIndex((u) => u.uid === t.uid);
         if (tIdx === -1) return;
+        const targetProfile = nextUnits[tIdx].charDef
+          ? resolveRiderBuffProfile(nextUnits[tIdx].charDef!, nextUnits[tIdx].formMode || 'BASE')
+          : null;
         if (nextUnits[tIdx].invincibleTurns > 0) {
           nextUnits[tIdx] = {
             ...nextUnits[tIdx],
@@ -817,31 +940,70 @@ export const ModeBattleModal: React.FC<{
           spawnVfx(t.uid, 'SHIELD');
           return;
         }
-        const effDef = t.def * (1 + t.defBuffPct / 100);
-        const dmg = Math.max(10, Math.round(actor.atk * mult * (isAoe ? 0.72 : 1) - effDef * 0.42));
-        let nextStress = Math.min(100, nextUnits[tIdx].stress + stressGain);
+        const effDef = t.def * (1 + (t.defBuffPct + enemyHitTeamAuras.defPct) / 100);
+        const dmgCut = (targetProfile?.passive === 'IRON_BODY' ? 0.12 : 0) + enemyHitTeamAuras.dmgReductionPct / 100;
+        const rawDmg = Math.max(10, Math.round((actor.atk * mult * (isAoe ? 0.72 : 1) - effDef * 0.42) * Math.max(0.55, 1 - dmgCut)));
+        const shieldRes = applyShieldDamageAbsorption(nextUnits[tIdx].shieldHp, rawDmg);
+        const immuneStressMult = nextUnits[tIdx].immunityTurns > 0 ? 0.45 : 1;
+        let nextHp = Math.max(0, nextUnits[tIdx].hp - shieldRes.remainingDmg);
+        let nextStress = Math.min(100, nextUnits[tIdx].stress + Math.round(stressGain * immuneStressMult));
         let epiphany = nextUnits[tIdx].epiphanyTurns;
-        if (nextStress >= 100) {
+        if (nextStress >= 100 && nextUnits[tIdx].immunityTurns <= 0) {
           nextStress = 20;
           epiphany = 2;
           const isMutekiTarget = t.charDef?.id === 'PR-020M';
           spawnPopup(t.uid, isMutekiTarget ? 'HYPER EPIPHANY!' : 'EPIPHANY!', 'buff');
+        } else if (nextStress >= 100 && nextUnits[tIdx].immunityTurns > 0) {
+          nextStress = 80;
         }
+
+        let revived = nextUnits[tIdx].reviveUsed;
+        if (nextHp === 0 && !revived && targetProfile?.passive === 'FINAL_FORM_REVIVE') {
+          nextHp = Math.max(60, Math.round(nextUnits[tIdx].maxHp * 0.35));
+          revived = true;
+          spawnPopup(t.uid, `AUTO-REVIVE +${nextHp}!`, 'heal');
+        }
+
         nextUnits[tIdx] = {
           ...nextUnits[tIdx],
-          hp: Math.max(0, nextUnits[tIdx].hp - dmg),
+          hp: nextHp,
+          shieldHp: shieldRes.nextShieldHp,
+          reviveUsed: revived,
           stress: nextStress,
           epiphanyTurns: epiphany,
-          energy: Math.min(100, nextUnits[tIdx].energy + 10),
+          energy: Math.min(100, nextUnits[tIdx].energy + (shieldRes.absorbed > 0 ? 18 : 10)),
           anim: 'DAMAGE',
         };
-        spawnPopup(t.uid, `-${dmg}`, 'damage');
-        spawnVfx(
-          t.uid,
-          useSpecial
-            ? getElementVfxKind(actor.enemyDef?.element || actor.charDef?.element, Boolean(actor.enemyDef?.isBoss))
-            : 'SLASH'
-        );
+        if (shieldRes.absorbed > 0 && shieldRes.remainingDmg === 0) {
+          spawnPopup(t.uid, `SHIELD -${shieldRes.absorbed}`, 'buff');
+          spawnVfx(t.uid, 'SHIELD');
+        } else {
+          spawnPopup(
+            t.uid,
+            shieldRes.absorbed > 0 ? `-${shieldRes.remainingDmg} (SHLD-${shieldRes.absorbed})` : `-${shieldRes.remainingDmg}`,
+            'damage'
+          );
+          spawnVfx(
+            t.uid,
+            useSpecial
+              ? getElementVfxKind(actor.enemyDef?.element || actor.charDef?.element, Boolean(actor.enemyDef?.isBoss))
+              : 'SLASH'
+          );
+        }
+
+        if (nextHp > 0 && targetProfile?.passive === 'RIDER_COUNTER' && nextUnits[idx].hp > 0 && Math.random() < 0.35) {
+          const counterDmg = Math.max(25, Math.round(nextUnits[tIdx].atk * 0.55));
+          nextUnits[idx] = {
+            ...nextUnits[idx],
+            hp: Math.max(0, nextUnits[idx].hp - counterDmg),
+            anim: 'DAMAGE',
+          };
+          damageRef.current += counterDmg;
+          heroDmgRef.current[t.uid] = (heroDmgRef.current[t.uid] || 0) + counterDmg;
+          setDamageDealt(damageRef.current);
+          spawnPopup(actor.uid, `COUNTER -${counterDmg}`, 'crit');
+          spawnVfx(actor.uid, t.charDef?.id === 'PR-005' ? 'OOO_TORA_CLAW' : 'SLASH');
+        }
       });
 
       pushLog(`💥 ${actor.name} โจมตี${isAoe ? 'หมู่' : ''}!`);
@@ -1150,18 +1312,23 @@ export const ModeBattleModal: React.FC<{
                     <div className="h-1.5 bg-[#2A1920]">
                       <div className="h-full bg-emerald-400 transition-all" style={{ width: `${hpPct}%` }} />
                     </div>
+                    {hero.shieldHp > 0 && (
+                      <div className="h-1 bg-[#0C1D33]" title={`Shield: ${hero.shieldHp}`}>
+                        <div
+                          className="h-full bg-sky-400 transition-all"
+                          style={{
+                            width: `${Math.min(100, Math.round((hero.shieldHp / Math.max(1, hero.maxShieldHp || hero.maxHp * 0.3)) * 100))}%`,
+                          }}
+                        />
+                      </div>
+                    )}
                     <div className="h-1 bg-[#12192A]">
                       <div className="h-full bg-sky-400 transition-all" style={{ width: `${hero.energy}%` }} />
                     </div>
                   </div>
-                  <div className="text-[10px] font-mono text-white truncate max-w-[84px] drop-shadow-[0_1px_0_#000]">
+                  <div className="text-[10px] font-mono text-white truncate max-w-[84px] drop-shadow-[0_1px_0_#000] mb-0.5">
                     {hero.name}
                   </div>
-                  {hero.invincibleTurns > 0 && (
-                    <div className="text-[8px] font-mono font-black text-amber-300 drop-shadow-[0_1px_0_#000]">
-                      ★MUTEKI
-                    </div>
-                  )}
                   <div className={isAct ? 'drop-shadow-[0_0_16px_rgba(250,204,21,0.9)]' : ''}>
                     {isAct && (
                       <div className="text-center text-[9px] font-mono font-bold text-amber-300 animate-bounce leading-none mb-0.5">
@@ -1339,6 +1506,96 @@ export const ModeBattleModal: React.FC<{
           );
         })()}
 
+        {/* HSR-Style Bottom Party Cards & Buff Strip */}
+        {outcome === 'FIGHTING' && heroesList.length > 0 && (
+          <div className="relative z-20 px-2.5 sm:px-4 pb-1.5 pt-1 grid grid-cols-3 gap-1.5 sm:gap-2">
+            {heroesList.map((hero) => {
+              const hpPct = Math.max(0, Math.round((hero.hp / Math.max(1, hero.maxHp)) * 100));
+              const isAct = hero.uid === activeUid;
+              const teamAuraIds = computeTeamAuraSummary(heroesList.filter((h) => h.hp > 0)).auraIds;
+              const heroBuffs = buildUnitActiveBuffBadges({
+                charDef: hero.charDef,
+                formMode: hero.formMode,
+                atkBuffPct: hero.atkBuffPct,
+                atkBuffTurns: hero.atkBuffTurns,
+                defBuffPct: hero.defBuffPct,
+                defBuffTurns: hero.defBuffTurns,
+                spdBuffPct: hero.spdBuffPct,
+                spdBuffTurns: hero.spdBuffTurns,
+                critBuffPct: hero.critBuffPct,
+                critBuffTurns: hero.critBuffTurns,
+                shieldHp: hero.shieldHp,
+                regenPct: hero.regenPct,
+                regenTurns: hero.regenTurns,
+                energyRegenAmt: hero.energyRegenAmt,
+                energyRegenTurns: hero.energyRegenTurns,
+                immunityTurns: hero.immunityTurns,
+                invincibleTurns: hero.invincibleTurns,
+                reviveUsed: hero.reviveUsed,
+                teamAuraIds,
+              });
+
+              return (
+                <div
+                  key={hero.uid}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => {
+                    soundFx.tap();
+                    setInspectBuffTarget({ uid: hero.uid });
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      soundFx.tap();
+                      setInspectBuffTarget({ uid: hero.uid });
+                    }
+                  }}
+                  title="กดเพื่อดูรายละเอียดบัฟและสถานะของตัวละคร"
+                  className={`bg-[#0E1324]/95 border p-1.5 cursor-pointer transition-colors hover:border-cyan-400/75 ${
+                    isAct
+                      ? 'border-[#FDE68A] shadow-[0_0_8px_rgba(253,230,138,0.35)]'
+                      : 'border-[#2E3859]'
+                  } ${hero.hp <= 0 ? 'opacity-45 grayscale' : ''}`}
+                >
+                  <div className="flex items-center justify-between gap-1 text-[10px] mb-1">
+                    <span className="font-bold text-white truncate uppercase">{hero.name}</span>
+                    <span className="font-mono text-[9px] text-amber-300 tabular-nums shrink-0">
+                      EN {hero.energy}
+                    </span>
+                  </div>
+                  <div className="relative h-2.5 bg-[#080A12] border border-white/10 overflow-hidden mb-1">
+                    <div
+                      className="h-full bg-emerald-500 transition-all"
+                      style={{ width: `${hpPct}%` }}
+                    />
+                    {hero.shieldHp > 0 && (
+                      <div
+                        className="absolute inset-y-0 left-0 bg-sky-400/55 border-r border-sky-200 pointer-events-none transition-all"
+                        style={{
+                          width: `${Math.min(100, Math.round((hero.shieldHp / Math.max(1, hero.maxHp)) * 100))}%`,
+                        }}
+                      />
+                    )}
+                    <span className="absolute inset-0 flex items-center justify-center text-[8px] font-mono tabular-nums font-bold text-white drop-shadow-[0_1px_1px_#000]">
+                      {hero.hp}/{hero.maxHp}
+                      {hero.shieldHp > 0 ? ` (+${hero.shieldHp})` : ''}
+                    </span>
+                  </div>
+                  <BattleBuffStrip
+                    buffs={heroBuffs}
+                    maxVisible={6}
+                    onInspect={(buffId) => {
+                      soundFx.tap();
+                      setInspectBuffTarget({ uid: hero.uid, focusBuffId: buffId });
+                    }}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        )}
+
         {/* Bottom Combat Feed */}
         <div className="relative z-20 px-3 py-1.5 bg-[#0C101E]/95 border-t border-white/10 flex items-center justify-between gap-2 text-[11px] font-mono">
           <span className="text-amber-200 truncate">{logs[0]}</span>
@@ -1507,6 +1764,58 @@ export const ModeBattleModal: React.FC<{
           onComplete={ultimateCutscene.onDone}
         />
       )}
+      {inspectBuffTarget && (() => {
+        const inspectedUnit = heroesList.find((h) => h.uid === inspectBuffTarget.uid);
+        if (!inspectedUnit) return null;
+        const prog = inspectedUnit.charDef ? save.heroes[inspectedUnit.charDef.id] : null;
+        const teamAuraIds = computeTeamAuraSummary(heroesList.filter((h) => h.hp > 0)).auraIds;
+        const modalTarget: HeroBuffInspectorTarget = {
+          name: inspectedUnit.name,
+          role: inspectedUnit.charDef?.role,
+          element: inspectedUnit.charDef?.element,
+          level: prog?.level,
+          hp: inspectedUnit.hp,
+          maxHp: inspectedUnit.maxHp,
+          shieldHp: inspectedUnit.shieldHp,
+          energy: inspectedUnit.energy,
+          stress: inspectedUnit.stress,
+          atk: inspectedUnit.atk,
+          def: inspectedUnit.def,
+          spd: inspectedUnit.spd,
+          epiphanyTurns: inspectedUnit.epiphanyTurns,
+          defDebuffPercent: inspectedUnit.defDebuffPct,
+          defDebuffTurns: inspectedUnit.defDebuffTurns,
+          focusBuffId: inspectBuffTarget.focusBuffId,
+          buffs: buildUnitActiveBuffBadges({
+            charDef: inspectedUnit.charDef,
+            formMode: inspectedUnit.formMode,
+            atkBuffPct: inspectedUnit.atkBuffPct,
+            atkBuffTurns: inspectedUnit.atkBuffTurns,
+            defBuffPct: inspectedUnit.defBuffPct,
+            defBuffTurns: inspectedUnit.defBuffTurns,
+            spdBuffPct: inspectedUnit.spdBuffPct,
+            spdBuffTurns: inspectedUnit.spdBuffTurns,
+            critBuffPct: inspectedUnit.critBuffPct,
+            critBuffTurns: inspectedUnit.critBuffTurns,
+            shieldHp: inspectedUnit.shieldHp,
+            regenPct: inspectedUnit.regenPct,
+            regenTurns: inspectedUnit.regenTurns,
+            energyRegenAmt: inspectedUnit.energyRegenAmt,
+            energyRegenTurns: inspectedUnit.energyRegenTurns,
+            immunityTurns: inspectedUnit.immunityTurns,
+            invincibleTurns: inspectedUnit.invincibleTurns,
+            reviveUsed: inspectedUnit.reviveUsed,
+            teamAuraIds,
+          }),
+        };
+        return (
+          <HeroBuffDetailModal
+            key={`${inspectedUnit.uid}-${inspectBuffTarget.focusBuffId || 'all'}`}
+            target={modalTarget}
+            onClose={() => setInspectBuffTarget(null)}
+          />
+        );
+      })()}
     </div>
   );
 };

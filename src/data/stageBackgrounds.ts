@@ -5,10 +5,10 @@ import exaidGameBg from '../assets/images/kr_stage_exaid_game_1797109688874.jpg'
 import buildPandoraBg from '../assets/images/kr_stage_build_pandora_1797109689222.jpg';
 import zioClockBg from '../assets/images/kr_stage_zio_clock_1797109690337.jpg';
 import chessColiseumBg from '../assets/images/kr_chess_arena_bg_1797161726927.jpg';
-import fuutoCityBg from '../assets/stages/kr_stage_fuuto_city.svg';
-import helheimForestBg from '../assets/stages/kr_stage_helheim_forest.svg';
-import zeroOneArkBg from '../assets/stages/kr_stage_zeroone_ark.svg';
-import geatsDgpBg from '../assets/stages/kr_stage_geats_dgp.svg';
+import fuutoCityBg from '../assets/images/kr_stage_fuuto_city_1797429329642.jpg';
+import helheimForestBg from '../assets/images/kr_stage_helheim_forest_1797429331354.jpg';
+import zeroOneArkBg from '../assets/images/kr_stage_zeroone_ark_1797429331277.jpg';
+import geatsDgpBg from '../assets/images/kr_stage_geats_dgp_1797429331583.jpg';
 
 export const STAGE_BACKGROUNDS = {
   chessColiseum: chessColiseumBg,

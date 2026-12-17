@@ -992,6 +992,32 @@ export function drawCharacterPixelFrame(
       const src = isDamageFlash ? oooCanvases.flash : oooCanvases.normal;
       ctx.drawImage(src, drawX, drawY, drawW, drawH);
 
+      // OOO Attack-side pixel FX trails (Tora Claw / Medajalibur / TaToBa Finisher)
+      if (mode === 'BATTLE' && anim === 'ATTACK' && f >= 1) {
+        const clawX = Math.min(width - 6, drawX + Math.round(drawW * 0.78));
+        const clawY = Math.round(drawY + drawH * 0.44);
+        drawCrescentSlashArc(ctx, clawX, clawY, Math.round(width * 0.24), Math.max(2, px * 0.85), '#EA580C', '#FACC15', f / 3);
+        if (f >= 2) {
+          drawPixelBurst(ctx, clawX + Math.round(px * 2), clawY, Math.round(width * 0.14), Math.max(1.8, px * 0.7), '#F59E0B', '#FEF08A', f);
+          // Flying golden Cell Medal pixels
+          ctx.fillStyle = '#FACC15';
+          ctx.fillRect(Math.min(width - 4, clawX + 5), Math.max(2, clawY - 10), Math.max(2, px * 1.2), Math.max(2, px * 1.2));
+          ctx.fillRect(Math.min(width - 4, clawX + 7), Math.min(height - 4, clawY + 8), Math.max(2, px * 1.1), Math.max(2, px * 1.1));
+        }
+      } else if (mode === 'BATTLE' && anim === 'SLASH' && f >= 1) {
+        const slashX = Math.min(width - 6, drawX + Math.round(drawW * 0.76));
+        const slashY = Math.round(drawY + drawH * 0.46);
+        drawCrescentSlashArc(ctx, slashX, slashY, Math.round(width * 0.28), Math.max(2, px * 0.9), '#0284C7', '#38BDF8', f / 3);
+        if (f >= 2) {
+          drawPixelBurst(ctx, slashX + Math.round(px * 2), slashY, Math.round(width * 0.14), Math.max(1.8, px * 0.7), '#38BDF8', '#E0F2FE', f);
+        }
+      } else if (mode === 'BATTLE' && anim === 'FINISHER') {
+        const kickX = Math.min(width - 5, drawX + Math.round(drawW * 0.82));
+        const kickY = Math.round(drawY + drawH * 0.62);
+        const triColor = f % 3 === 0 ? '#EF4444' : f % 3 === 1 ? '#FACC15' : '#22C55E';
+        drawPixelBurst(ctx, kickX, kickY, Math.round(width * 0.16), Math.max(2, px * 0.8), triColor, '#FEF08A', f);
+      }
+
       if (mode === 'BATTLE' && anim === 'VICTORY') {
         const sp = f % 2 === 0 ? -3 : 0;
         ctx.fillStyle = '#EF4444';

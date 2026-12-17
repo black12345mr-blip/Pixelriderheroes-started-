@@ -34,9 +34,12 @@ import { computeHeroStats, expNeededForLevel, RARITY_COLORS } from '../utils/gam
 import { evaluateMutekiUnlock, MUTEKI_ASSETS } from '../utils/mutekiUnlock';
 import { generateSpriteSheetPreview } from '../utils/pixelSpriteRenderer';
 import { soundFx } from '../utils/soundFx';
-import { PixelSprite } from './PixelSprite';
+import { PixelImpactVfx, PixelSprite } from './PixelSprite';
+import { OOO_VFX_CATALOG, OooVfxKind } from './OooImpactVfx';
 import { RelicIcon } from './RelicIcon';
 import { hasCinematicUltimate, UltimateCutscene } from './UltimateCutscene';
+import { BuffIcon } from './BuffIcon';
+import { BUFF_CATEGORY_MAP, BUFF_MAP, resolveRiderBuffProfile } from '../data/buffSystem';
 
 interface HeroesViewProps {
   save: PlayerSaveState;
@@ -105,6 +108,7 @@ export const HeroesView: React.FC<HeroesViewProps> = ({
   const [showSpriteSheet, setShowSpriteSheet] = useState(false);
   const [equipPickerSlot, setEquipPickerSlot] = useState<EquipSlot | null>(null);
   const [previewUltimate, setPreviewUltimate] = useState(false);
+  const [previewOooVfx, setPreviewOooVfx] = useState<{ id: number; kind: OooVfxKind; label: string } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -346,7 +350,7 @@ export const HeroesView: React.FC<HeroesViewProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className="z-10">
+                <div className="relative z-10 flex items-center justify-center">
                   <PixelSprite
                     character={selectedChar}
                     mode={activeTab === 'SPRITE_LAB' ? spriteMode : 'FULL_BODY'}
@@ -360,6 +364,17 @@ export const HeroesView: React.FC<HeroesViewProps> = ({
                     }
                     className={!progress.unlocked ? 'grayscale contrast-75 opacity-75' : ''}
                   />
+                  {previewOooVfx && activeTab === 'SPRITE_LAB' && selectedChar.id === 'PR-005' && (
+                    <div
+                      key={previewOooVfx.id}
+                      className="pointer-events-none absolute -right-12 top-1/2 -translate-y-1/2 z-30 flex flex-col items-center"
+                    >
+                      <span className="animate-float-damage text-[11px] font-mono font-bold text-amber-300 drop-shadow-[0_2px_0_#090A0F] mb-1">
+                        {previewOooVfx.label}
+                      </span>
+                      <PixelImpactVfx kind={previewOooVfx.kind} />
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -947,6 +962,59 @@ export const HeroesView: React.FC<HeroesViewProps> = ({
                     )}
                   </span>
                 </div>
+
+                {/* 6-Category Buff System Loadout */}
+                {(() => {
+                  const buffProfile = resolveRiderBuffProfile(selectedChar, formMode);
+                  const auraDef = BUFF_MAP[buffProfile.aura];
+                  const passiveDef = BUFF_MAP[buffProfile.passive];
+                  return (
+                    <div className="bg-[#0C1222] border border-cyan-500/45 p-2.5 space-y-2">
+                      <div className="flex items-center justify-between text-[10px] font-mono">
+                        <span className="text-cyan-300 font-bold">RIDER BUFF LOADOUT (6-CATEGORY SYSTEM)</span>
+                        <span className="text-slate-400">ทำงานจริงในสนามรบ</span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div className="bg-[#080B14] border border-amber-400/35 p-2 flex items-center gap-2">
+                          <BuffIcon id={auraDef.id} size={30} />
+                          <div className="min-w-0">
+                            <div className="text-[9px] font-mono text-amber-300">
+                              AURA · {BUFF_CATEGORY_MAP[auraDef.category].titleTh}
+                            </div>
+                            <div className="text-[11px] font-bold text-white truncate">{auraDef.riderName}</div>
+                            <div className="text-[10px] text-slate-300 truncate">{auraDef.combatEffect}</div>
+                          </div>
+                        </div>
+                        <div className="bg-[#080B14] border border-yellow-400/35 p-2 flex items-center gap-2">
+                          <BuffIcon id={passiveDef.id} size={30} />
+                          <div className="min-w-0">
+                            <div className="text-[9px] font-mono text-yellow-300">
+                              PASSIVE · {BUFF_CATEGORY_MAP[passiveDef.category].titleTh}
+                            </div>
+                            <div className="text-[11px] font-bold text-white truncate">{passiveDef.riderName}</div>
+                            <div className="text-[10px] text-slate-300 truncate">{passiveDef.combatEffect}</div>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {buffProfile.activeBuffs.map((bId) => {
+                          const bd = BUFF_MAP[bId];
+                          return (
+                            <span
+                              key={bId}
+                              className="inline-flex items-center gap-1.5 px-2 py-0.5 bg-[#080B14] border border-white/15 text-[10px] text-slate-200"
+                              title={bd.combatEffect}
+                            >
+                              <BuffIcon id={bId} size={16} />
+                              <span className="font-semibold text-white">{bd.riderName}</span>
+                              <span className="text-slate-400">· {bd.thLabel}</span>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           )}
@@ -1340,6 +1408,51 @@ export const HeroesView: React.FC<HeroesViewProps> = ({
                   </button>
                 ))}
               </div>
+
+              {selectedChar.id === 'PR-005' && (
+                <div className="pt-2 border-t border-[#222B45] space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px] font-mono">
+                    <span className="text-amber-300 font-bold">OOO ON-HIT & IMPACT FX (6 STYLES)</span>
+                    <span className="text-slate-400">กดเพื่อทดสอบเอฟเฟกต์</span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                    {OOO_VFX_CATALOG.map((item) => (
+                      <button
+                        key={item.kind}
+                        onClick={() => {
+                          setSpriteMode('BATTLE');
+                          setShowSpriteSheet(false);
+                          const mappedAnim: AnimState =
+                            item.kind === 'OOO_MEDAJALIBUR'
+                              ? 'SLASH'
+                              : item.kind === 'OOO_PIERCE_KICK' || item.kind === 'OOO_SCANNING_FINISHER'
+                                ? 'FINISHER'
+                                : 'ATTACK';
+                          setAnimState(mappedAnim);
+                          if (item.kind === 'OOO_SCANNING_FINISHER') {
+                            soundFx.playOooTatobaKickImpact();
+                          } else if (item.kind === 'OOO_MEDAJALIBUR') {
+                            soundFx.skill();
+                          } else {
+                            soundFx.hit();
+                          }
+                          const id = Date.now();
+                          setPreviewOooVfx({ id, kind: item.kind, label: item.badgeText });
+                          window.setTimeout(() => {
+                            setPreviewOooVfx((prev) => (prev?.id === id ? null : prev));
+                          }, 620);
+                        }}
+                        className="px-2 py-1.5 text-left bg-[#0B0E1A] hover:bg-[#171E34] border border-[#28314D] hover:border-amber-400/70 transition-colors cursor-pointer"
+                      >
+                        <div className="text-[10px] font-mono font-bold text-amber-300">
+                          {item.code}. {item.label}
+                        </div>
+                        <div className="text-[9px] font-mono text-slate-400 truncate">{item.subtitle}</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div className="pt-2 flex flex-wrap items-center justify-between gap-2">
                 <input

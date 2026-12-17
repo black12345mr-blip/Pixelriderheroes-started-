@@ -58,7 +58,7 @@ import {
 } from '../../utils/riderChessEngine';
 import { MUTEKI_ASSETS } from '../../utils/mutekiUnlock';
 import { soundFx } from '../../utils/soundFx';
-import { PixelSprite } from '../PixelSprite';
+import { PixelImpactVfx, PixelSprite } from '../PixelSprite';
 
 export interface RiderChessMatchResult {
   placement: number; // 1..8
@@ -1345,13 +1345,17 @@ export const RiderChessArena: React.FC<RiderChessArenaProps> = ({
                               key={vx.id}
                               className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center"
                             >
-                              <div
-                                className="w-[70%] h-[70%] rounded-full animate-shockwave border-2"
-                                style={{
-                                  borderColor: vx.color,
-                                  backgroundColor: `${vx.color}28`,
-                                }}
-                              />
+                              {vx.customVfxKind ? (
+                                <PixelImpactVfx kind={vx.customVfxKind} compact />
+                              ) : (
+                                <div
+                                  className="w-[70%] h-[70%] rounded-full animate-shockwave border-2"
+                                  style={{
+                                    borderColor: vx.color,
+                                    backgroundColor: `${vx.color}28`,
+                                  }}
+                                />
+                              )}
                             </div>
                           ))}
 

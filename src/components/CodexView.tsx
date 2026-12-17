@@ -36,12 +36,15 @@ import { soundFx } from '../utils/soundFx';
 import { PixelSprite } from './PixelSprite';
 import { RelicIcon } from './RelicIcon';
 import { hasCinematicUltimate, UltimateCutscene } from './UltimateCutscene';
+import { BuffCodexPanel } from './BuffCodexPanel';
+import { BuffIcon } from './BuffIcon';
+import { BUFF_CATEGORY_MAP, BUFF_MAP, resolveRiderBuffProfile } from '../data/buffSystem';
 
 interface CodexViewProps {
   save: PlayerSaveState;
 }
 
-type CodexSection = 'RIDERS' | 'BOSSES' | 'MONSTERS' | 'RELICS';
+type CodexSection = 'RIDERS' | 'BOSSES' | 'MONSTERS' | 'RELICS' | 'BUFFS';
 
 export const CodexView: React.FC<CodexViewProps> = ({ save }) => {
   const [section, setSection] = useState<CodexSection>('RIDERS');
@@ -204,6 +207,7 @@ export const CodexView: React.FC<CodexViewProps> = ({ save }) => {
               { id: 'BOSSES' as const, label: `BOSSES (${bossList.length})`, icon: Crown },
               { id: 'MONSTERS' as const, label: `MONSTERS (${monsterList.length})`, icon: Skull },
               { id: 'RELICS' as const, label: `RELICS (${RELIC_SETS.length})`, icon: Gem },
+              { id: 'BUFFS' as const, label: 'BUFFS (6x5)', icon: Sparkles },
             ] as const
           ).map((t) => {
             const Icon = t.icon;
@@ -553,6 +557,55 @@ export const CodexView: React.FC<CodexViewProps> = ({ save }) => {
                   </ul>
                 </div>
               )}
+
+              {/* 6-Category Rider Buff Profile */}
+              {(() => {
+                const buffProfile = resolveRiderBuffProfile(activeRider, effectivePreviewForm);
+                const auraDef = BUFF_MAP[buffProfile.aura];
+                const passiveDef = BUFF_MAP[buffProfile.passive];
+                return (
+                  <div className="bg-[#111629] border border-cyan-500/40 p-2.5 space-y-2">
+                    <div className="flex items-center justify-between text-[10px] font-mono">
+                      <span className="text-cyan-300 font-bold">COMBAT BUFF PROFILE (6-SYSTEM)</span>
+                      <span className="text-slate-400">Aura · Passive · Active</span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div className="bg-[#0B0E1A] border border-amber-400/35 p-2 flex items-center gap-2">
+                        <BuffIcon id={auraDef.id} size={32} />
+                        <div className="min-w-0">
+                          <div className="text-[9px] font-mono text-amber-300">AURA · {BUFF_CATEGORY_MAP[auraDef.category].titleTh}</div>
+                          <div className="text-xs font-bold text-white truncate">{auraDef.riderName}</div>
+                          <div className="text-[10px] text-slate-300 truncate">{auraDef.combatEffect}</div>
+                        </div>
+                      </div>
+                      <div className="bg-[#0B0E1A] border border-yellow-400/35 p-2 flex items-center gap-2">
+                        <BuffIcon id={passiveDef.id} size={32} />
+                        <div className="min-w-0">
+                          <div className="text-[9px] font-mono text-yellow-300">PASSIVE · {BUFF_CATEGORY_MAP[passiveDef.category].titleTh}</div>
+                          <div className="text-xs font-bold text-white truncate">{passiveDef.riderName}</div>
+                          <div className="text-[10px] text-slate-300 truncate">{passiveDef.combatEffect}</div>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                      {buffProfile.activeBuffs.map((bId) => {
+                        const bd = BUFF_MAP[bId];
+                        return (
+                          <span
+                            key={bId}
+                            className="inline-flex items-center gap-1.5 px-2 py-1 bg-[#0B0E1A] border border-white/15 text-[10px] text-slate-200"
+                            title={bd.combatEffect}
+                          >
+                            <BuffIcon id={bId} size={18} />
+                            <span className="font-semibold text-white">{bd.riderName}</span>
+                            <span className="text-slate-400">· {bd.thLabel}</span>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           </div>
         </div>
@@ -896,6 +949,9 @@ export const CodexView: React.FC<CodexViewProps> = ({ save }) => {
           </section>
         </div>
       )}
+
+      {/* ==================== TAB 5: 6-CATEGORY BUFF SYSTEM ==================== */}
+      {section === 'BUFFS' && <BuffCodexPanel searchQuery={search} />}
       {previewUltimate && activeRider && (
         <UltimateCutscene
           character={activeRider}

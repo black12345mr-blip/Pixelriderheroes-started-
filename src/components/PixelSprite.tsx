@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { AnimState, CharacterDefinition, EnemyDefinition, RiderFormMode, SpriteMode } from '../types/game';
 import { drawCharacterPixelFrame, drawEnemyPixelFrame } from '../utils/pixelSpriteRenderer';
+import { OooImpactVfx, OooVfxKind, isOooVfxKind } from './OooImpactVfx';
 
 interface PixelSpriteProps {
   character?: CharacterDefinition;
@@ -88,13 +89,25 @@ export const PixelSprite: React.FC<PixelSpriteProps> = ({
   );
 };
 
-export type VfxKind = 'SLASH' | 'FLAME' | 'VOID' | 'SHIELD' | 'LIGHTNING' | 'CRIT_BURST';
+export type VfxKind =
+  | 'SLASH'
+  | 'FLAME'
+  | 'VOID'
+  | 'SHIELD'
+  | 'LIGHTNING'
+  | 'CRIT_BURST'
+  | OooVfxKind;
 
 interface PixelImpactVfxProps {
   kind: VfxKind;
+  compact?: boolean;
 }
 
-export const PixelImpactVfx: React.FC<PixelImpactVfxProps> = ({ kind }) => {
+export const PixelImpactVfx: React.FC<PixelImpactVfxProps> = ({ kind, compact = false }) => {
+  if (isOooVfxKind(kind)) {
+    return <OooImpactVfx kind={kind} compact={compact} />;
+  }
+
   const ringBorder =
     kind === 'FLAME'
       ? 'border-orange-400 shadow-[0_0_20px_rgba(249,115,22,0.8)]'
@@ -109,9 +122,9 @@ export const PixelImpactVfx: React.FC<PixelImpactVfxProps> = ({ kind }) => {
               : 'border-amber-200 shadow-[0_0_18px_rgba(253,224,71,0.75)]';
 
   return (
-    <div className="relative w-32 h-32 flex items-center justify-center pointer-events-none">
+    <div className={`relative ${compact ? 'w-20 h-20' : 'w-32 h-32'} flex items-center justify-center pointer-events-none`}>
       {/* Expanding Shockwave Ring */}
-      <div className={`absolute w-16 h-16 border-2 rotate-45 animate-shockwave ${ringBorder}`} />
+      <div className={`absolute ${compact ? 'w-10 h-10' : 'w-16 h-16'} border-2 rotate-45 animate-shockwave ${ringBorder}`} />
 
       {kind === 'FLAME' ? (
         <svg viewBox="0 0 36 36" className="w-32 h-32 pixelated animate-vfx-impact">

@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" shape-rendering="crispEdges">
+  <defs>
+    <radialGradient id="bgGlow" cx="50%" cy="44%" r="60%">
+      <stop offset="0%" stop-color="#1D223B" />
+      <stop offset="65%" stop-color="#0D101D" />
+      <stop offset="100%" stop-color="#090B10" />
+    </radialGradient>
+    <linearGradient id="goldCrest" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FDE68A" />
+      <stop offset="50%" stop-color="#F59E0B" />
+      <stop offset="100%" stop-color="#B45309" />
+    </linearGradient>
+    <linearGradient id="limeVisor" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#E7FF66" />
+      <stop offset="55%" stop-color="#D8FF00" />
+      <stop offset="100%" stop-color="#84CC16" />
+    </linearGradient>
+  </defs>
+
+  <!-- Full-bleed dark arcade background -->
+  <rect width="512" height="512" fill="url(#bgGlow)" />
+
+  <!-- Subtle pixel border frame -->
+  <rect x="24" y="24" width="464" height="464" fill="none" stroke="#262D4A" stroke-width="8" />
+  <rect x="36" y="36" width="440" height="440" fill="none" stroke="#D4AF37" stroke-opacity="0.35" stroke-width="4" />
+
+  <!-- Golden V-Antenna Crest -->
+  <polygon points="256,216 144,88 188,88 256,164 324,88 368,88" fill="url(#goldCrest)" />
+  <polygon points="256,204 166,102 184,102 256,182 328,102 346,102" fill="#FEF08A" />
+
+  <!-- Helmet Dome -->
+  <rect x="148" y="156" width="216" height="192" rx="20" fill="#181D32" stroke="#D4AF37" stroke-width="8" />
+  <rect x="164" y="172" width="184" height="160" rx="12" fill="#0E1222" />
+
+  <!-- Forehead Signal Jewel -->
+  <rect x="240" y="148" width="32" height="40" fill="#22D3EE" stroke="#090B10" stroke-width="6" />
+  <rect x="248" y="156" width="12" height="14" fill="#CFFAFE" />
+
+  <!-- Compound Pixel Eyes (Left & Right) -->
+  <polygon points="172,208 242,226 236,274 176,264" fill="url(#limeVisor)" />
+  <polygon points="340,208 270,226 276,274 336,264" fill="url(#limeVisor)" />
+  <!-- Eye Highlights -->
+  <rect x="184" y="218" width="16" height="12" fill="#FFFFFF" fill-opacity="0.85" />
+  <rect x="312" y="218" width="16" height="12" fill="#FFFFFF" fill-opacity="0.85" />
+
+  <!-- Crusher Mask / Jaw Guard -->
+  <rect x="188" y="286" width="136" height="54" fill="#CBD5E1" stroke="#090B10" stroke-width="6" />
+  <rect x="204" y="298" width="16" height="30" fill="#334155" />
+  <rect x="232" y="298" width="16" height="30" fill="#334155" />
+  <rect x="264" y="298" width="16" height="30" fill="#334155" />
+  <rect x="292" y="298" width="16" height="30" fill="#334155" />
+
+  <!-- Belt / Scarf Accent Bar -->
+  <rect x="116" y="376" width="280" height="36" fill="#B91C1C" stroke="#090B10" stroke-width="6" />
+  <rect x="220" y="368" width="72" height="52" fill="#1E293B" stroke="#FDE68A" stroke-width="6" />
+  <rect x="236" y="380" width="40" height="28" fill="#D8FF00" />
+</svg>
