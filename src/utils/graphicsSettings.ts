@@ -35,37 +35,41 @@ export function detectRecommendedQuality(): GraphicsQuality {
     return 'HIGH';
   }
 
-  const prefersReducedMotion =
-    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
-  if (prefersReducedMotion) {
-    return 'LOW';
-  }
+  try {
+    const prefersReducedMotion =
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+    if (prefersReducedMotion) {
+      return 'LOW';
+    }
 
-  const nav = navigator as Navigator & {
-    deviceMemory?: number;
-    connection?: { saveData?: boolean };
-  };
+    const nav = navigator as Navigator & {
+      deviceMemory?: number;
+      connection?: { saveData?: boolean };
+    };
 
-  const cores = typeof nav.hardwareConcurrency === 'number' ? nav.hardwareConcurrency : 8;
-  const memoryGb = typeof nav.deviceMemory === 'number' ? nav.deviceMemory : 8;
-  const saveData = Boolean(nav.connection?.saveData);
+    const cores = typeof nav.hardwareConcurrency === 'number' ? nav.hardwareConcurrency : 8;
+    const memoryGb = typeof nav.deviceMemory === 'number' ? nav.deviceMemory : 8;
+    const saveData = Boolean(nav.connection?.saveData);
 
-  if (saveData || cores <= 2 || memoryGb <= 2) {
-    return 'LOW';
-  }
+    if (saveData || cores <= 2 || memoryGb <= 2) {
+      return 'LOW';
+    }
 
-  const isTouchDevice =
-    window.matchMedia?.('(pointer: coarse)').matches === true ||
-    'ontouchstart' in window ||
-    nav.maxTouchPoints > 0;
-  const ua = nav.userAgent || '';
-  const isMobileUa = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+    const isTouchDevice =
+      window.matchMedia?.('(pointer: coarse)').matches === true ||
+      'ontouchstart' in window ||
+      (typeof nav.maxTouchPoints === 'number' && nav.maxTouchPoints > 0);
+    const ua = nav.userAgent || '';
+    const isMobileUa = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
 
-  if (isTouchDevice || isMobileUa || cores <= 4 || memoryGb <= 4) {
+    if (isTouchDevice || isMobileUa || cores <= 4 || memoryGb <= 4) {
+      return 'MEDIUM';
+    }
+
+    return 'HIGH';
+  } catch {
     return 'MEDIUM';
   }
-
-  return 'HIGH';
 }
 
 export function getRecommendedGraphicsSettings(): GraphicsSettings {
