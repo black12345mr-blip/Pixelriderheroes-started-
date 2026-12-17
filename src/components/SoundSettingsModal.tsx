@@ -133,7 +133,7 @@ export const SoundSettingsModal: React.FC<SoundSettingsModalProps> = ({
       aria-label="ตั้งค่าเสียงเกม"
       className="fixed inset-0 z-[90] bg-black/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
     >
-      <div className="w-full max-w-lg max-h-[92dvh] flex flex-col bg-[#121424] pixel-frame-gold overflow-hidden shadow-[0_24px_70px_rgba(0,0,0,0.9)]">
+      <div className="w-full max-w-lg max-h-[92%] flex flex-col bg-[#121424] pixel-frame-gold overflow-hidden shadow-[0_24px_70px_rgba(0,0,0,0.9)]">
         {/* Header */}
         <div className="px-4 py-3 bg-[#191636] border-b-2 border-[#090A0F] flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">

@@ -1,152 +1,149 @@
 import React, { useEffect, useState } from 'react';
-import { Maximize2, Monitor, RotateCw, Smartphone } from 'lucide-react';
-import { soundFx } from '../utils/soundFx';
+import { Maximize2, RotateCw, Smartphone } from 'lucide-react';
 
 interface LandscapeGuardProps {
   children: React.ReactNode;
 }
 
-const LOGICAL_LANDSCAPE_W = 1080;
-const LOGICAL_LANDSCAPE_H = 608; // 16:9 landscape frame
+const MIN_VIRTUAL_W = 1040;
+const MIN_VIRTUAL_H = 620;
 
+interface ViewportInfo {
+  width: number;
+  height: number;
+  isTouch: boolean;
+}
+
+function readViewport(): ViewportInfo {
+  if (typeof window === 'undefined') {
+    return { width: 1280, height: 720, isTouch: false };
+  }
+  const width = window.visualViewport?.width ?? window.innerWidth;
+  const height = window.visualViewport?.height ?? window.innerHeight;
+  const isTouch =
+    window.matchMedia?.('(pointer: coarse)').matches ||
+    'ontouchstart' in window ||
+    navigator.maxTouchPoints > 0;
+  return {
+    width: Math.max(1, Math.round(width)),
+    height: Math.max(1, Math.round(height)),
+    isTouch,
+  };
+}
+
+/**
+ * Forces landscape orientation on mobile/portrait viewports and scales the
+ * widescreen stage proportionally on compact landscape phones/tablets so HUD panels,
+ * Summon showcases, and Team grids never crowd or overlap.
+ */
 export const LandscapeGuard: React.FC<LandscapeGuardProps> = ({ children }) => {
-  const [viewport, setViewport] = useState(() => ({
-    w: typeof window !== 'undefined' ? window.innerWidth : 1280,
-    h: typeof window !== 'undefined' ? window.innerHeight : 720,
-    isTouch:
-      typeof window !== 'undefined'
-        ? window.matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints || 0) > 0
-        : false,
-  }));
-  const [rotateHint, setRotateHint] = useState<string | null>(null);
+  const [vp, setVp] = useState<ViewportInfo>(readViewport);
 
   useEffect(() => {
-    const update = () => {
-      setViewport({
-        w: window.innerWidth,
-        h: window.innerHeight,
-        isTouch:
-          window.matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints || 0) > 0,
-      });
-    };
-    window.addEventListener('resize', update);
-    window.addEventListener('orientationchange', update);
+    const sync = () => setVp(readViewport());
+    window.addEventListener('resize', sync);
+    window.addEventListener('orientationchange', sync);
+    window.visualViewport?.addEventListener('resize', sync);
     return () => {
-      window.removeEventListener('resize', update);
-      window.removeEventListener('orientationchange', update);
+      window.removeEventListener('resize', sync);
+      window.removeEventListener('orientationchange', sync);
+      window.visualViewport?.removeEventListener('resize', sync);
     };
   }, []);
 
-  const isPortrait = viewport.h > viewport.w;
+  const isPortraitBlocked = vp.height > vp.width && (vp.isTouch || vp.width < 820);
 
   const handleRequestLandscapeFullscreen = async () => {
-    soundFx.tap();
     try {
-      const rootEl = document.documentElement as HTMLElement & {
-        webkitRequestFullscreen?: () => Promise<void>;
-      };
-      if (!document.fullscreenElement) {
-        if (rootEl.requestFullscreen) {
-          await rootEl.requestFullscreen();
-        } else if (rootEl.webkitRequestFullscreen) {
-          await rootEl.webkitRequestFullscreen();
-        }
+      const el = document.documentElement;
+      if (!document.fullscreenElement && el.requestFullscreen) {
+        await el.requestFullscreen();
       }
       const orientation = screen.orientation as ScreenOrientation & {
-        lock?: (orientation: 'landscape' | 'portrait') => Promise<void>;
+        lock?: (o: string) => Promise<void>;
       };
       if (orientation?.lock) {
         await orientation.lock('landscape');
       }
-      setRotateHint('กำลังสลับเป็นแนวนอน...');
     } catch {
-      setRotateHint('กรุณาหมุนตัวเครื่องเป็นแนวนอน (ปลดล็อก Auto-Rotate ที่อุปกรณ์)');
+      // Safari / iOS may disallow programmatic orientation lock; user rotates device manually
     }
   };
 
-  // Strict Landscape Lock on Touch Devices (Mobile / Tablet in Portrait)
-  if (isPortrait && viewport.isTouch) {
+  if (isPortraitBlocked) {
     return (
-      <div className="fixed inset-0 z-[999] bg-[#070910] text-[#F1EDE4] flex flex-col items-center justify-center p-6 text-center select-none overflow-hidden">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(217,182,117,0.14),transparent_65%)] pointer-events-none" />
-
-        <div className="relative z-10 max-w-sm w-full bg-[#0F1322] pixel-frame-gold p-6 space-y-5">
-          <div className="flex items-center justify-center gap-3">
-            <div className="w-16 h-16 bg-[#171D34] border-2 border-[#D9B675]/70 flex items-center justify-center">
-              <Smartphone className="w-8 h-8 text-amber-300 animate-[spin_2.6s_ease-in-out_infinite]" />
-            </div>
-            <RotateCw className="w-6 h-6 text-amber-400 animate-pulse" />
+      <div className="fixed inset-0 z-[120] bg-[#070910] text-[#F1EDE4] flex flex-col items-center justify-center p-6 text-center select-none overflow-hidden">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 opacity-30"
+          style={{
+            background:
+              'radial-gradient(circle at 50% 42%, rgba(216,255,0,0.22), rgba(56,189,248,0.12) 45%, transparent 72%)',
+          }}
+        />
+        <div className="relative z-10 w-full max-w-sm bg-[#0F1322]/95 pixel-frame-gold p-6 space-y-5 shadow-[0_24px_64px_rgba(0,0,0,0.9)]">
+          <div className="relative w-20 h-20 mx-auto flex items-center justify-center bg-[#181E36] border-2 border-[#D8FF00]/70">
+            <Smartphone className="w-10 h-10 text-[#D8FF00] -rotate-90 transition-transform duration-700" />
+            <RotateCw className="w-5 h-5 text-cyan-300 absolute -top-2 -right-2 bg-[#090B14] border border-cyan-400 p-0.5 animate-spin" />
           </div>
-
           <div className="space-y-2">
-            <div className="inline-block px-2.5 py-0.5 bg-amber-500/20 border border-amber-400/70 text-[10px] font-mono font-bold text-amber-300 tracking-wider">
-              LANDSCAPE REQUIRED
+            <div className="inline-block px-2.5 py-0.5 bg-[#D8FF00]/15 border border-[#D8FF00]/60 text-[10px] font-mono font-bold tracking-widest text-[#D8FF00] uppercase">
+              LANDSCAPE MODE REQUIRED
             </div>
             <h1
               className="text-lg font-bold text-white leading-snug"
               style={{ fontFamily: 'var(--font-display)' }}
             >
-              บังคับเล่นแนวนอน
+              กรุณาหมุนหน้าจอเป็นแนวนอน
             </h1>
             <p className="text-xs text-slate-300 leading-relaxed">
-              Pixel Rider และโหมด Rider Chess ออกแบบมาสำหรับหน้าจอแนวนอน
-              กรุณาหมุนโทรศัพท์หรือแท็บเล็ตของคุณเป็นแนวนอนเพื่อแสดงกระดานและปุ่มควบคุมครบทุกส่วน
+              ตัวเกมบังคับเล่นในแนวนอน (16:9 Arcade) เพื่อให้สนามรบ ปุ่มสกิล และหน้าจอ Summon / จัดทีมกว้างสบายตาเหมือนเกมบน PC &amp; Roblox
             </p>
           </div>
-
           <button
+            type="button"
             onClick={handleRequestLandscapeFullscreen}
-            className="w-full min-h-[46px] px-4 py-2.5 bg-gradient-to-r from-[#FDE047] via-[#F59E0B] to-[#D97706] text-[#090B14] font-bold text-xs pixel-btn inline-flex items-center justify-center gap-2 cursor-pointer"
+            className="w-full min-h-[44px] px-4 py-2 bg-gradient-to-r from-[#D8FF00] to-amber-300 hover:brightness-105 text-[#090B14] text-xs font-bold pixel-btn inline-flex items-center justify-center gap-2 cursor-pointer"
           >
             <Maximize2 className="w-4 h-4" />
-            <span>เปิดโหมดแนวนอนเต็มจอ</span>
+            <span>เปิดเต็มจอแนวนอน (Fullscreen)</span>
           </button>
-
-          {rotateHint && (
-            <p className="text-[11px] font-mono text-amber-200 bg-amber-950/50 border border-amber-500/40 px-3 py-2">
-              {rotateHint}
-            </p>
-          )}
+          <p className="text-[10px] font-mono text-slate-400">
+            * หากใช้ iPhone / iPad กรุณาปลดล็อก Rotation Lock และเอียงเครื่องเป็นแนวนอน
+          </p>
         </div>
       </div>
     );
   }
 
-  // On narrow desktop/preview windows (portrait aspect, non-touch),
-  // keep the entire game locked cleanly inside a proportional 16:9 landscape stage
-  if (isPortrait && !viewport.isTouch) {
-    const availW = Math.max(280, viewport.w - 16);
-    const availH = Math.max(200, viewport.h - 44);
-    const scale = Math.min(availW / LOGICAL_LANDSCAPE_W, availH / LOGICAL_LANDSCAPE_H);
-    const scaledW = Math.floor(LOGICAL_LANDSCAPE_W * scale);
-    const scaledH = Math.floor(LOGICAL_LANDSCAPE_H * scale);
+  const scale = Math.min(1, vp.width / MIN_VIRTUAL_W, vp.height / MIN_VIRTUAL_H);
+  const needsScale = scale < 0.999;
 
+  if (!needsScale) {
     return (
-      <div className="w-full h-[100dvh] bg-[#05070C] flex flex-col items-center justify-center gap-2 overflow-hidden select-none p-2">
-        <div className="flex items-center gap-2 px-3 py-1 bg-[#111526] border border-[#D9B675]/50 text-[10px] font-mono text-amber-200 shrink-0">
-          <Monitor className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-          <span>LANDSCAPE 16:9 LOCKED · ขยายหน้าต่างแนวนอนเพื่อภาพเต็มจอ</span>
-        </div>
-
-        <div
-          className="relative border-2 border-[#D9B675]/60 shadow-[0_12px_40px_rgba(0,0,0,0.85)] overflow-hidden bg-[#090B10] shrink-0"
-          style={{ width: scaledW, height: scaledH }}
-        >
-          <div
-            className="relative overflow-hidden bg-[#090B10]"
-            style={{
-              width: LOGICAL_LANDSCAPE_W,
-              height: LOGICAL_LANDSCAPE_H,
-              transform: `scale(${scale})`,
-              transformOrigin: 'top left',
-            }}
-          >
-            {children}
-          </div>
-        </div>
+      <div id="landscape-stage" className="relative w-full h-[100dvh] overflow-hidden bg-[#090B10]">
+        {children}
       </div>
     );
   }
 
-  return <div className="w-full h-[100dvh] overflow-hidden">{children}</div>;
+  const virtualW = Math.ceil(vp.width / scale);
+  const virtualH = Math.ceil(vp.height / scale);
+
+  return (
+    <div className="fixed inset-0 overflow-hidden bg-[#090B10]">
+      <div
+        id="landscape-stage"
+        className="relative overflow-hidden bg-[#090B10]"
+        style={{
+          width: `${virtualW}px`,
+          height: `${virtualH}px`,
+          transform: `scale(${scale})`,
+          transformOrigin: 'top left',
+        }}
+      >
+        {children}
+      </div>
+    </div>
+  );
 };

@@ -499,7 +499,7 @@ export const MutekiHenshinCutscene: React.FC<MutekiHenshinCutsceneProps> = ({
               <img
                 src={stageImg.lv99Driver}
                 alt="Maximum Gamer Level 99 & Gamer Driver"
-                className="relative z-10 w-52 sm:w-64 max-h-[50dvh] object-contain pixelated drop-shadow-[0_0_28px_rgba(74,222,128,0.55)]"
+                className="relative z-10 w-52 sm:w-64 max-h-[290px] object-contain pixelated drop-shadow-[0_0_28px_rgba(74,222,128,0.55)]"
               />
             </div>
 
@@ -535,7 +535,7 @@ export const MutekiHenshinCutscene: React.FC<MutekiHenshinCutsceneProps> = ({
                   <img
                     src={stageImg.dockedGashat}
                     alt="Docking Hyper Muteki Gashat"
-                    className="w-40 sm:w-48 max-h-[48dvh] object-contain pixelated drop-shadow-[0_0_26px_rgba(250,204,21,0.85)]"
+                    className="w-40 sm:w-48 max-h-[280px] object-contain pixelated drop-shadow-[0_0_26px_rgba(250,204,21,0.85)]"
                   />
                 </div>
               ) : (
@@ -551,7 +551,7 @@ export const MutekiHenshinCutscene: React.FC<MutekiHenshinCutsceneProps> = ({
                     <img
                       src={stageImg.lv99Driver}
                       alt="Gamer Driver Ready"
-                      className="h-[38dvh] sm:h-[44dvh] max-h-[340px] w-auto pixelated drop-shadow-[0_0_26px_rgba(250,204,21,0.75)] group-hover:scale-[1.03] transition-transform"
+                      className="h-[240px] sm:h-[280px] max-h-[340px] w-auto pixelated drop-shadow-[0_0_26px_rgba(250,204,21,0.75)] group-hover:scale-[1.03] transition-transform"
                     />
                     <img
                       src={stageImg.gashatMuteki}
@@ -617,7 +617,7 @@ export const MutekiHenshinCutscene: React.FC<MutekiHenshinCutsceneProps> = ({
               <img
                 src={stageImg.leverBurst}
                 alt="Gamer Driver Lever Open Evolution Burst"
-                className="relative z-10 w-56 sm:w-72 max-h-[52dvh] object-contain pixelated drop-shadow-[0_0_36px_rgba(250,204,21,0.95)]"
+                className="relative z-10 w-56 sm:w-72 max-h-[300px] object-contain pixelated drop-shadow-[0_0_36px_rgba(250,204,21,0.95)]"
               />
             </div>
 
@@ -645,9 +645,9 @@ export const MutekiHenshinCutscene: React.FC<MutekiHenshinCutsceneProps> = ({
               <img
                 src={stageImg.levelMaxPose}
                 alt="Kamen Rider Ex-Aid Hyper Muteki Gamer Level Max"
-                className="relative z-10 w-48 sm:w-60 max-h-[50dvh] object-contain pixelated drop-shadow-[0_0_36px_rgba(250,204,21,0.9)]"
+                className="relative z-10 w-48 sm:w-60 max-h-[290px] object-contain pixelated drop-shadow-[0_0_36px_rgba(250,204,21,0.9)]"
               />
-              <div className="hidden md:flex flex-col items-center bg-[#120C04]/85 border-2 border-amber-300/70 p-4">
+              <div className="flex flex-col items-center bg-[#120C04]/85 border-2 border-amber-300/70 p-4">
                 <PixelSprite character={mutekiChar} mode="BATTLE" anim="FINISHER" size={146} />
                 <span className="mt-1 text-[10px] font-mono text-amber-200 font-bold">IN-GAME 8-POSE SPRITE</span>
               </div>

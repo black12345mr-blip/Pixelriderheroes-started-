@@ -3,6 +3,7 @@ import {
   BarChart3,
   Brain,
   FastForward,
+  HelpCircle,
   Infinity as InfinityIcon,
   Lock,
   MoreHorizontal,
@@ -37,6 +38,7 @@ import { BattleResultSummary, SquadBattleReport, StageResultsScreen } from './St
 import { hasCinematicUltimate, UltimateCutscene } from './UltimateCutscene';
 import { PixelExplosionEffect, UltimateTargetEnemy } from './CutsceneEffects';
 import { BattleBuffStrip, HeroBuffDetailModal, HeroBuffInspectorTarget } from './BuffIcon';
+import { getRookieRoadmap } from './StarterGuideModal';
 import { BuffIconId, resolveRiderBuffProfile } from '../data/buffSystem';
 import {
   applyShieldDamageAbsorption,
@@ -150,10 +152,12 @@ interface BattleViewProps {
   onGoToTeam: () => void;
   onGoToHeroes?: () => void;
   onGoToSummon: () => void;
+  onGoToModes?: () => void;
   onAutoAssignTeam: () => void;
   onToggleHeroForm?: (charId: string, forceMode?: RiderFormMode) => void;
   onOpenMore: () => void;
   onOpenEvent?: () => void;
+  onOpenGuide?: () => void;
   onTransitionToStage?: (subtitle: string, applyStage: () => void) => void;
 }
 
@@ -165,10 +169,12 @@ export const BattleView: React.FC<BattleViewProps> = ({
   onGoToTeam,
   onGoToHeroes,
   onGoToSummon,
+  onGoToModes,
   onAutoAssignTeam,
   onToggleHeroForm,
   onOpenMore,
   onOpenEvent,
+  onOpenGuide,
   onTransitionToStage,
 }) => {
   const [playingFloor, setPlayingFloor] = useState<number>(() => Math.max(1, save.infiniteFloor || 1));
@@ -209,6 +215,8 @@ export const BattleView: React.FC<BattleViewProps> = ({
   const [autoNextEnabled, setAutoNextEnabled] = useState(true);
   const [autoAdvanceSec, setAutoAdvanceSec] = useState<number | null>(null);
   const [inspectBuffTarget, setInspectBuffTarget] = useState<{ uid: string; focusBuffId?: BuffIconId } | null>(null);
+  const [dismissedHintId, setDismissedHintId] = useState<string | null>(null);
+  const rookieRoadmap = useMemo(() => getRookieRoadmap(save), [save]);
 
   const unitsRef = useRef<BattleUnit[]>([]);
   const turnOrderRef = useRef<string[]>([]);
@@ -1700,7 +1708,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
 
   return (
     <div
-      className={`relative w-full h-[100dvh] overflow-hidden bg-[#090B10] flex flex-col justify-between select-none ${
+      className={`relative w-full h-full overflow-hidden bg-[#090B10] flex flex-col justify-between select-none ${
         arenaShake ? 'animate-arena-shake' : ''
       }`}
     >
@@ -1728,7 +1736,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
       )}
 
       {/* SUB-HEADER ROW (Cleanly below Top Header Bar on ALL devices) */}
-      <div className="relative z-20 pt-[60px] px-2.5 pl-[68px] sm:pl-20 sm:pr-4 flex items-start justify-between gap-2 pointer-events-none landscape-compact-subheader">
+      <div className="relative z-20 pt-[50px] px-3 pl-[70px] pr-3 flex items-start justify-between gap-2 pointer-events-none">
         {/* Left: Prominent Event Banner Spotlight */}
         {onOpenEvent ? (
           <button
@@ -1774,11 +1782,11 @@ export const BattleView: React.FC<BattleViewProps> = ({
         )}
 
         {/* Center: Infinite Mode Plaque + Controls */}
-        <div className="pointer-events-auto flex-1 flex flex-col items-center gap-1.5 min-w-0">
-          <div className="bg-[#111526]/95 border border-[#D9B675]/60 shadow-[0_6px_20px_rgba(0,0,0,0.65)] px-4 sm:px-6 py-1.5 text-center w-full max-w-[400px]">
+        <div className="pointer-events-auto flex-1 flex flex-col items-center gap-1 min-w-0">
+          <div className="bg-[#111526]/95 border border-[#D9B675]/60 shadow-[0_6px_20px_rgba(0,0,0,0.65)] px-4 py-1 text-center w-full max-w-[440px]">
             <div className="flex items-center justify-center gap-2">
               <div
-                className="text-xs sm:text-base font-bold text-[#FDE68A] tracking-wider truncate inline-flex items-center gap-1.5"
+                className="text-sm font-bold text-[#FDE68A] tracking-wider truncate inline-flex items-center gap-1.5"
                 style={{ fontFamily: 'var(--font-display)' }}
               >
                 <InfinityIcon className="w-4 h-4 text-cyan-300 shrink-0" />
@@ -1824,10 +1832,10 @@ export const BattleView: React.FC<BattleViewProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-center gap-1.5">
+          <div className="flex items-center justify-center gap-1.5">
             <button
               onClick={handleTogglePause}
-              className={`min-h-[34px] min-w-[78px] px-2.5 py-1 text-[11px] font-bold pixel-btn inline-flex items-center justify-center gap-1 cursor-pointer ${
+              className={`min-h-[30px] min-w-[74px] px-2.5 py-1 text-[11px] font-bold pixel-btn inline-flex items-center justify-center gap-1 cursor-pointer ${
                 isPaused ? 'bg-emerald-600 text-white' : 'bg-[#6D28D9] text-white'
               }`}
               style={{ fontFamily: 'var(--font-display)' }}
@@ -1841,7 +1849,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
                 soundFx.tap();
                 setSpeedMult((s) => (s === 1 ? 2 : 1));
               }}
-              className="min-h-[34px] min-w-[64px] px-2.5 py-1 text-[11px] font-bold bg-[#0284C7] hover:bg-[#0EA5E9] text-white pixel-btn inline-flex items-center justify-center gap-1 cursor-pointer"
+              className="min-h-[30px] min-w-[58px] px-2.5 py-1 text-[11px] font-bold bg-[#0284C7] hover:bg-[#0EA5E9] text-white pixel-btn inline-flex items-center justify-center gap-1 cursor-pointer"
               style={{ fontFamily: 'var(--font-display)' }}
             >
               <FastForward className="w-3 h-3" />
@@ -1853,7 +1861,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
                 soundFx.tap();
                 setAutoBattle((v) => !v);
               }}
-              className={`min-h-[34px] min-w-[72px] px-2.5 py-1 text-[11px] font-bold pixel-btn cursor-pointer ${
+              className={`min-h-[30px] min-w-[68px] px-2.5 py-1 text-[11px] font-bold pixel-btn cursor-pointer ${
                 autoBattle ? 'bg-[#16A34A] text-white' : 'bg-amber-500 text-[#0B0C10]'
               }`}
               style={{ fontFamily: 'var(--font-display)' }}
@@ -1867,11 +1875,46 @@ export const BattleView: React.FC<BattleViewProps> = ({
                 startStageBattle(stage);
               }}
               aria-label="Restart Wave"
-              className="min-h-[34px] min-w-[34px] px-2 bg-[#1E2336] text-slate-200 pixel-btn inline-flex items-center justify-center cursor-pointer"
+              className="min-h-[30px] min-w-[32px] px-2 bg-[#1E2336] text-slate-200 pixel-btn inline-flex items-center justify-center cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
             </button>
           </div>
+
+          {/* Compact Rookie Next-Step Bar */}
+          {rookieRoadmap.nextStep && dismissedHintId !== rookieRoadmap.nextStep.id && (
+            <div className="bg-[#0B1020]/90 border border-cyan-400/60 px-2.5 py-0.5 flex items-center gap-2 text-[10px] shadow-md max-w-[440px]">
+              <HelpCircle className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+              <span className="text-cyan-100 truncate">
+                <strong className="text-amber-300">STEP {rookieRoadmap.nextStep.stepNumber}/5:</strong>{' '}
+                {rookieRoadmap.nextStep.title}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  soundFx.tap();
+                  const target = rookieRoadmap.nextStep?.targetPanel;
+                  if (target === 'SUMMON') onGoToSummon();
+                  else if (target === 'TEAM') onGoToTeam();
+                  else if (target === 'HEROES') onGoToHeroes?.();
+                  else if (target === 'MODES') onGoToModes?.();
+                  else if (onOpenGuide) onOpenGuide();
+                }}
+                className="px-1.5 py-0.2 bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/70 text-cyan-200 font-bold shrink-0 cursor-pointer whitespace-nowrap"
+              >
+                {rookieRoadmap.nextStep.ctaLabel}
+              </button>
+              <button
+                type="button"
+                onClick={() => setDismissedHintId(rookieRoadmap.nextStep!.id)}
+                className="text-slate-400 hover:text-white px-1 cursor-pointer leading-none"
+                title="ซ่อนคำแนะนำชั่วคราว"
+                aria-label="ซ่อนคำแนะนำ"
+              >
+                ×
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Right: Combat Log */}
@@ -1882,7 +1925,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
                 soundFx.tap();
                 setShowStatsDrawer((v) => !v);
               }}
-              className="min-h-[34px] px-3 py-1 bg-[#181C2E]/95 text-slate-200 text-[11px] font-bold pixel-btn inline-flex items-center gap-1 cursor-pointer"
+              className="min-h-[30px] px-3 py-1 bg-[#181C2E]/95 text-slate-200 text-[11px] font-bold pixel-btn inline-flex items-center gap-1 cursor-pointer"
               style={{ fontFamily: 'var(--font-display)' }}
             >
               <BarChart3 className="w-3.5 h-3.5 text-sky-300" />
@@ -1906,7 +1949,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
 
       {/* DRAMATIC SKILL CUT-IN BANNER (Scoped right of Left Dock & compact height) */}
       {cutIn && (
-        <div className="pointer-events-none absolute top-[158px] sm:top-[164px] left-2 right-2 sm:left-[78px] sm:right-4 z-30 animate-cutin">
+        <div className="pointer-events-none absolute top-[128px] left-[66px] right-3 z-30 animate-cutin">
           <div
             className={`relative border-2 ${
               cutIn.isUltimate
@@ -1940,11 +1983,11 @@ export const BattleView: React.FC<BattleViewProps> = ({
       )}
 
       {/* CENTER COMBAT FLOOR */}
-      <div className="relative z-10 min-h-0 flex-1 flex items-center justify-between px-2.5 pl-[68px] sm:pl-20 sm:pr-6 pt-2 pb-1 landscape-compact-floor">
+      <div className="relative z-10 min-h-0 flex-1 flex items-end justify-between pl-[66px] pr-4 pt-2 pb-12">
         {/* Arena Beam / Slash Projectile FX */}
         {beamFx && <ArenaBeamFx key={beamFx.id} direction={beamFx.direction} tone={beamFx.tone} />}
         {/* Left: Player 3 Riders */}
-        <div className="flex flex-row items-center justify-center gap-1.5 sm:gap-4 w-1/2">
+        <div className="flex flex-row items-end justify-center gap-2 sm:gap-4 w-1/2">
           {heroesList.length === 0 ? (
             <div className="w-full max-w-sm bg-[#121526]/95 pixel-frame-gold p-4 sm:p-5 text-center space-y-3 shadow-2xl">
               {unlockedCount === 0 ? (
@@ -2091,14 +2134,16 @@ export const BattleView: React.FC<BattleViewProps> = ({
                         ▼ ACT
                       </div>
                     )}
-                    <PixelSprite
-                      character={hero.charDef}
-                      mode="BATTLE"
-                      anim={hero.anim}
-                      size={104}
-                      formMode={hero.formMode || 'BASE'}
-                      customImageUrl={hero.customImageUrl}
-                    />
+                    <span className="battle-sprite-unit inline-flex">
+                      <PixelSprite
+                        character={hero.charDef}
+                        mode="BATTLE"
+                        anim={hero.anim}
+                        size={104}
+                        formMode={hero.formMode || 'BASE'}
+                        customImageUrl={hero.customImageUrl}
+                      />
+                    </span>
                   </div>
                 </div>
               );
@@ -2107,7 +2152,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
         </div>
 
         {/* Right: Enemies / Boss */}
-        <div className="flex flex-row items-center justify-center gap-1.5 sm:gap-5 w-1/2">
+        <div className="flex flex-row items-end justify-center gap-2 sm:gap-5 w-1/2">
           {enemiesList.map((enemy) => {
             const isDead = enemy.hp <= 0;
             const isActive = enemy.uid === activeUid && battleState === 'FIGHTING';
@@ -2196,7 +2241,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
                         ▼ ACT
                       </div>
                     )}
-                    <span className={enemy.enemyDef?.isBoss ? 'boss-sprite inline-flex' : 'inline-flex'}>
+                    <span className={enemy.enemyDef?.isBoss ? 'battle-sprite-boss inline-flex' : 'battle-sprite-unit inline-flex'}>
                       <PixelSprite
                         enemy={enemy.enemyDef}
                         anim={enemy.anim}
@@ -2209,9 +2254,8 @@ export const BattleView: React.FC<BattleViewProps> = ({
             );
           })}
         </div>
-      </div>
 
-      {/* CZN TACTICAL CARD HAND (When AUTO is OFF & Hero waiting) */}
+      {/* CZN TACTICAL CARD HAND (Floating over top of Combat Floor when AUTO is OFF) */}
       {battleState === 'FIGHTING' && waitingHero && !autoBattle && waitingHero.charDef && (() => {
         const waitingFormDef = getRiderFormDef(waitingHero.charDef.id);
         const canHenshin = Boolean(waitingFormDef && save.heroes[waitingHero.charDef.id]?.formUnlocked);
@@ -2223,7 +2267,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
           isFinal && waitingFormDef ? waitingFormDef.enhancedUltimateName : waitingSkills.ultimateSkill.name;
 
         return (
-        <div className="relative z-20 mx-auto mb-1.5 w-[95%] max-w-2xl bg-[#0D1120]/95 border border-[#D9B675]/70 shadow-[0_8px_28px_rgba(0,0,0,0.85)] p-2.5 landscape-tactical-hand">
+        <div className="absolute top-1 left-[66px] right-3 z-30 mx-auto max-w-2xl bg-[#0D1120]/95 border border-[#D9B675]/75 shadow-[0_8px_28px_rgba(0,0,0,0.9)] p-2">
           <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] sm:text-xs mb-1.5 pb-1 border-b border-white/10">
             <div className="flex items-center gap-2">
               <span className="px-1.5 py-0.5 bg-[#D9B675] text-[#090B14] font-mono font-bold text-[10px]">
@@ -2253,11 +2297,11 @@ export const BattleView: React.FC<BattleViewProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 landscape-tactical-hand-grid">
+          <div className="grid grid-cols-4 gap-2">
             {/* Card 1: Basic (+1 AP) */}
             <button
               onClick={() => handleManualAction('BASIC')}
-              className="group bg-[#161C33] hover:bg-[#1E2642] border border-slate-500/60 hover:border-cyan-400 p-2 text-left transition-all cursor-pointer flex flex-col justify-between min-h-[68px] landscape-tactical-hand-card"
+              className="group bg-[#161C33] hover:bg-[#1E2642] border border-slate-500/60 hover:border-cyan-400 p-2 text-left transition-all cursor-pointer flex flex-col justify-between min-h-[68px]"
             >
               <div className="flex items-center justify-between gap-1">
                 <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">
@@ -2279,7 +2323,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
             <button
               disabled={waitingHero.skillCooldown > 0 || teamAp < 1}
               onClick={() => handleManualAction('ACTIVE')}
-              className="group bg-[#142038] hover:bg-[#1A2D4F] disabled:opacity-40 border border-sky-500/60 hover:border-sky-300 p-2 text-left transition-all cursor-pointer flex flex-col justify-between min-h-[68px] landscape-tactical-hand-card"
+              className="group bg-[#142038] hover:bg-[#1A2D4F] disabled:opacity-40 border border-sky-500/60 hover:border-sky-300 p-2 text-left transition-all cursor-pointer flex flex-col justify-between min-h-[68px]"
             >
               <div className="flex items-center justify-between gap-1">
                 <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 bg-sky-500/20 text-sky-300 border border-sky-400/50">
@@ -2308,7 +2352,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
             <button
               disabled={teamAp < 1}
               onClick={() => handleManualAction('GUARD')}
-              className="group bg-[#1D1536] hover:bg-[#2A1D4D] disabled:opacity-40 border border-violet-500/70 hover:border-violet-300 p-2 text-left transition-all cursor-pointer flex flex-col justify-between min-h-[68px] landscape-tactical-hand-card"
+              className="group bg-[#1D1536] hover:bg-[#2A1D4D] disabled:opacity-40 border border-violet-500/70 hover:border-violet-300 p-2 text-left transition-all cursor-pointer flex flex-col justify-between min-h-[68px]"
             >
               <div className="flex items-center justify-between gap-1">
                 <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 bg-violet-500/25 text-violet-200 border border-violet-400/50">
@@ -2328,7 +2372,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
             <button
               disabled={waitingHero.energy < 100}
               onClick={() => handleManualAction('ULTIMATE')}
-              className="group bg-[#2A1C12] hover:bg-[#3B2614] disabled:opacity-40 border border-[#D9B675] p-2 text-left transition-all cursor-pointer flex flex-col justify-between min-h-[68px] landscape-tactical-hand-card"
+              className="group bg-[#2A1C12] hover:bg-[#3B2614] disabled:opacity-40 border border-[#D9B675] p-2 text-left transition-all cursor-pointer flex flex-col justify-between min-h-[68px]"
             >
               <div className="flex items-center justify-between gap-1">
                 <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 bg-amber-400 text-[#0B0D18]">
@@ -2349,9 +2393,10 @@ export const BattleView: React.FC<BattleViewProps> = ({
         </div>
         );
       })()}
+      </div>
 
       {/* BOTTOM PARTY DECK + MORE MENU BUTTON */}
-      <div className="relative z-20 px-2.5 pl-[68px] sm:pl-20 sm:pr-4 pb-2 sm:pb-3 pt-1 flex items-stretch gap-2 landscape-compact-deck">
+      <div className="relative z-20 pl-[66px] pr-3 pb-2 pt-1 flex items-stretch gap-2">
         <div className="flex-1 grid grid-cols-3 gap-1.5 sm:gap-2">
           {heroesList.map((hero) => {
             const hpPct = Math.max(0, Math.round((hero.hp / hero.maxHp) * 100));
@@ -2399,7 +2444,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
                   }
                 }}
                 title="กดเพื่อดูรายละเอียดบัฟและสถานะของตัวละคร"
-                className={`bg-[#111526]/95 border landscape-compact-deck-card cursor-pointer transition-colors hover:border-cyan-400/75 ${
+                className={`bg-[#111526]/95 border cursor-pointer transition-colors hover:border-cyan-400/75 ${
                   hero.epiphanyTurns > 0
                     ? 'border-violet-400 shadow-[0_0_12px_rgba(167,139,250,0.45)]'
                     : isTurn
@@ -2407,7 +2452,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
                       : 'border-[#2E3859]'
                 } p-1.5 sm:p-2 flex items-center gap-2`}
               >
-                <div className="hidden sm:flex shrink-0 w-12 h-14 bg-[#090C16] border border-white/10 items-center justify-center overflow-hidden landscape-compact-deck-sprite">
+                <div className="hidden sm:flex shrink-0 w-12 h-14 bg-[#090C16] border border-white/10 items-center justify-center overflow-hidden">
                   <PixelSprite
                     character={hero.charDef}
                     mode="FULL_BODY"
@@ -2440,7 +2485,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
                       <span className="font-mono text-[#D9B675]">LV{prog?.level || 1}</span>
                     </div>
                   </div>
-                  <div className="hidden sm:flex items-center justify-between text-[9px] font-mono text-slate-300 landscape-compact-deck-meta">
+                  <div className="hidden sm:flex items-center justify-between text-[9px] font-mono text-slate-300">
                     <span>
                       {hero.charDef?.rarity} · {hero.charDef?.element}
                     </span>

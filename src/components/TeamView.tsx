@@ -137,7 +137,7 @@ export const TeamView: React.FC<TeamViewProps> = ({ save, onUpdateTeam, onStartB
         </div>
 
         {/* 3 HSR ASTRAL DEPLOYMENT PEDESTALS */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3.5">
+        <div className="grid grid-cols-3 gap-3">
           {save.teamIds.map((charId, idx) => {
             const isSelected = selectedSlot === idx;
             const char = charId ? CHARACTER_MAP[charId] : null;
@@ -157,7 +157,7 @@ export const TeamView: React.FC<TeamViewProps> = ({ save, onUpdateTeam, onStartB
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') setSelectedSlot(idx);
                 }}
-                className={`relative p-2.5 sm:p-3.5 border-2 transition-all cursor-pointer flex flex-col justify-between min-h-[168px] sm:min-h-[210px] ${
+                className={`relative p-3 border-2 transition-all cursor-pointer flex flex-col justify-between min-h-[168px] ${
                   isSelected
                     ? 'border-[#FDE68A] bg-[radial-gradient(circle_at_top,rgba(217,182,117,0.16),rgba(13,17,31,0.98))]'
                     : 'border-[#27314F] bg-[#0E1220] hover:border-[#D9B675]/60'
@@ -308,7 +308,7 @@ export const TeamView: React.FC<TeamViewProps> = ({ save, onUpdateTeam, onStartB
             ยังไม่มี Rider ในคลัง — กรุณาไปที่หน้า <strong className="text-[#FDE68A]">SUMMON</strong> เพื่อสุ่มปลดล็อกตัวละครแรกของคุณก่อน
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-6 gap-2.5">
+          <div className="grid grid-cols-5 lg:grid-cols-6 gap-2.5">
             {unlockedChars.map((char) => {
               const prog = save.heroes[char.id];
               const stats = computeHeroStats(char, prog, save.inventory, save.base?.research);

@@ -108,7 +108,7 @@ export const StageResultsScreen: React.FC<StageResultsScreenProps> = ({
       aria-label={isVictory ? 'Infinite Floor Complete' : 'Infinite Run Ended'}
       className="absolute inset-0 z-40 bg-[#05070E]/82 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-5"
     >
-      <div className="w-full max-w-2xl max-h-[90dvh] bg-[#101424] border-2 border-[#D9B675] shadow-[0_24px_64px_rgba(0,0,0,0.9)] flex flex-col overflow-hidden">
+      <div className="w-full max-w-2xl max-h-[90%] bg-[#101424] border-2 border-[#D9B675] shadow-[0_24px_64px_rgba(0,0,0,0.9)] flex flex-col overflow-hidden">
         {/* Top Banner Header */}
         <div
           className={`px-4 sm:px-6 py-4 border-b border-white/12 flex flex-wrap items-center justify-between gap-3 ${

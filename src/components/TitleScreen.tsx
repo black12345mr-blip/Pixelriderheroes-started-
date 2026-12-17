@@ -14,6 +14,7 @@ import {
 import zzzArcadeRoomBg from '../assets/images/zzz_arcade_room_bg_1797244674661.jpg';
 import { AuthSession } from '../services/authService';
 import { soundFx } from '../utils/soundFx';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface TitleScreenProps {
   session: AuthSession;
@@ -86,7 +87,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     <div
       onPointerMove={handlePointerMove}
       onPointerLeave={() => setParallax({ x: 0, y: 0 })}
-      className="relative h-[100dvh] w-full overflow-hidden bg-[#07080D] select-none"
+      className="relative h-full w-full overflow-hidden bg-[#07080D] select-none"
     >
       {/* ZZZ Atmospheric Arcade Room Backdrop with Subtle Parallax */}
       <div
@@ -111,14 +112,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       />
 
       {/* Top Row: Account Chip (Left) & Edition Info (Right) */}
-      <header className="relative z-20 flex items-center justify-between px-4 sm:px-7 pt-3 sm:pt-5 pt-safe gap-3 landscape-compact-title-header">
+      <header className="relative z-20 flex items-center justify-between px-6 pt-3 pt-safe gap-3">
         <button
           type="button"
           onClick={() => {
             soundFx.tap();
             onOpenAuthModal();
           }}
-          className="group min-h-[40px] max-w-[70vw] sm:max-w-xs px-3.5 py-1.5 rounded-full bg-[#11131B]/85 hover:bg-[#191D29] border border-white/15 hover:border-[#D8FF00]/60 backdrop-blur-md flex items-center gap-2.5 text-left transition-all cursor-pointer shadow-lg"
+          className="group min-h-[38px] max-w-xs px-3.5 py-1 rounded-full bg-[#11131B]/85 hover:bg-[#191D29] border border-white/15 hover:border-[#D8FF00]/60 backdrop-blur-md flex items-center gap-2.5 text-left transition-all cursor-pointer shadow-lg"
         >
           {session.photoURL ? (
             <img
@@ -164,16 +165,19 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           </div>
         </button>
 
-        <div className="hidden sm:flex items-center gap-2 text-[11px] font-mono text-slate-300/90 bg-[#0D0F16]/75 border border-white/10 rounded-full px-3.5 py-1.5 backdrop-blur-md">
-          <ShieldCheck className="w-3.5 h-3.5 text-[#D8FF00]" />
-          <span className="whitespace-nowrap">PIXEL RIDER · MY-TH ARCADE</span>
+        <div className="flex items-center gap-2">
+          <PWAInstallButton variant="title" />
+          <div className="flex items-center gap-2 text-[11px] font-mono text-slate-300/90 bg-[#0D0F16]/75 border border-white/10 rounded-full px-3.5 py-1.5 backdrop-blur-md">
+            <ShieldCheck className="w-3.5 h-3.5 text-[#D8FF00]" />
+            <span className="whitespace-nowrap">PIXEL RIDER · MY-TH ARCADE</span>
+          </div>
         </div>
       </header>
 
       {/* Centerpiece: Upright Arcade Cabinet Displaying Current Cover Artwork */}
-      <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-3 pb-16 sm:pb-24 pt-1 h-[calc(100dvh-56px)] landscape-compact-title-main">
+      <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-4 pb-16 pt-1 h-[calc(100%-52px)]">
         <div
-          className="relative flex flex-col items-center w-[min(86vw,54dvh,420px)] transition-transform duration-300 ease-out landscape-compact-title-cabinet"
+          className="relative flex flex-col items-center w-[335px] max-w-[44%] transition-transform duration-300 ease-out"
           style={{
             transform: `translate3d(${parallax.x * -0.45}px, ${parallax.y * -0.35}px, 0)`,
           }}
@@ -189,8 +193,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           />
 
           {/* 1. CABINET TOP MARQUEE HEADER */}
-          <div className="relative w-[94%] rounded-t-[16px] bg-gradient-to-b from-[#232734] via-[#151822] to-[#0E1017] p-[7px] sm:p-2 border-2 border-[#08090D] shadow-[0_-6px_28px_rgba(216,255,0,0.18)]">
-            <div className="relative overflow-hidden rounded-lg bg-[#090B11] border border-[#D8FF00]/65 px-3 py-1.5 sm:py-2 flex items-center justify-between gap-1.5 shadow-[inset_0_0_22px_rgba(216,255,0,0.24)] landscape-compact-title-marquee">
+          <div className="relative w-[94%] rounded-t-[16px] bg-gradient-to-b from-[#232734] via-[#151822] to-[#0E1017] p-[6px] border-2 border-[#08090D] shadow-[0_-6px_28px_rgba(216,255,0,0.18)]">
+            <div className="relative overflow-hidden rounded-lg bg-[#090B11] border border-[#D8FF00]/65 px-3 py-1.5 flex items-center justify-between gap-1.5 shadow-[inset_0_0_22px_rgba(216,255,0,0.24)]">
               <div
                 aria-hidden="true"
                 className="absolute inset-0 opacity-20 pointer-events-none"
@@ -202,26 +206,26 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               <div className="relative flex items-center gap-1.5 min-w-0">
                 <span className="w-2 h-3.5 bg-[#D8FF00] skew-x-[-14deg] inline-block shrink-0" />
                 <span
-                  className="text-xs sm:text-sm md:text-lg font-bold tracking-[0.12em] md:tracking-[0.16em] text-white drop-shadow-[0_0_10px_rgba(216,255,0,0.65)] whitespace-nowrap truncate"
+                  className="text-sm font-bold tracking-[0.14em] text-white drop-shadow-[0_0_10px_rgba(216,255,0,0.65)] whitespace-nowrap truncate"
                   style={{ fontFamily: 'var(--font-display)' }}
                 >
                   PIXEL <span className="text-[#D8FF00]">RIDER</span>
                 </span>
               </div>
-              <span className="relative text-[9px] sm:text-[10px] font-mono font-bold tracking-wider text-[#22D3EE] whitespace-nowrap shrink-0">
+              <span className="relative text-[9.5px] font-mono font-bold tracking-wider text-[#22D3EE] whitespace-nowrap shrink-0">
                 MY-TH VER.
               </span>
             </div>
           </div>
 
           {/* 2. CABINET MONITOR BEZEL & RECESSED CRT SCREEN (IMG_2652 COVER) */}
-          <div className="relative w-full bg-gradient-to-b from-[#1A1D28] via-[#131620] to-[#0E1018] px-3 sm:px-4 pt-2.5 sm:pt-3 pb-3 border-x-2 border-[#07080C] shadow-[0_18px_45px_rgba(0,0,0,0.85)]">
+          <div className="relative w-full bg-gradient-to-b from-[#1A1D28] via-[#131620] to-[#0E1018] px-3 pt-2 pb-2.5 border-x-2 border-[#07080C] shadow-[0_18px_45px_rgba(0,0,0,0.85)]">
             {/* Inner Recessed Bezel */}
             <button
               type="button"
               onClick={triggerPlayFlow}
               aria-label="เปิดหน้าจอตู้เกม Pixel Rider"
-              className="group relative block w-full aspect-[4/3] sm:aspect-[16/11] rounded-xl overflow-hidden bg-[#06070B] border-[4px] border-[#090B10] shadow-[inset_0_0_24px_rgba(0,0,0,0.95),0_0_0_1px_rgba(255,255,255,0.08)] cursor-pointer text-left"
+              className="group relative block w-full aspect-[16/10] rounded-xl overflow-hidden bg-[#06070B] border-[4px] border-[#090B10] shadow-[inset_0_0_24px_rgba(0,0,0,0.95),0_0_0_1px_rgba(255,255,255,0.08)] cursor-pointer text-left"
             >
               {/* Cover Artwork Inside Cabinet Screen */}
               <img
@@ -376,7 +380,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       </main>
 
       {/* ZZZ Bottom Bar: Subtle Version (Left), Press to Play (Center), Circular Tools (Right) */}
-      <footer className="fixed inset-x-0 bottom-0 z-20 px-4 sm:px-7 pb-4 sm:pb-6 pb-safe flex items-end justify-between gap-3 pointer-events-none landscape-compact-title-footer">
+      <footer className="fixed inset-x-0 bottom-0 z-20 px-6 pb-3.5 pb-safe flex items-end justify-between gap-3 pointer-events-none">
         {/* Bottom Left: Quick Account / Edition */}
         <div className="pointer-events-auto flex items-center gap-2">
           <button
@@ -386,29 +390,29 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               onOpenAuthModal();
             }}
             title="ตั้งค่าบัญชี / Login"
-            className="h-10 w-10 rounded-full bg-[#12151E]/85 hover:bg-[#1E2332] border border-white/15 text-slate-200 flex items-center justify-center backdrop-blur-md transition-colors cursor-pointer shadow-lg"
+            className="h-9 w-9 rounded-full bg-[#12151E]/85 hover:bg-[#1E2332] border border-white/15 text-slate-200 flex items-center justify-center backdrop-blur-md transition-colors cursor-pointer shadow-lg"
           >
             <LogIn className="w-4 h-4 text-[#D8FF00]" />
           </button>
-          <span className="hidden md:inline text-[11px] font-mono text-slate-400/90">
+          <span className="text-[11px] font-mono text-slate-400/90">
             VER 2.4 · ARCADE EDITION
           </span>
         </div>
 
         {/* Bottom Center: ZZZ "PRESS TO PLAY" Primary Trigger */}
-        <div className="pointer-events-auto flex flex-col items-center gap-1">
+        <div className="pointer-events-auto flex flex-col items-center gap-0.5 min-w-0">
           <button
             type="button"
             onClick={triggerPlayFlow}
-            className="group relative overflow-hidden min-h-[46px] sm:min-h-[50px] px-7 sm:px-11 py-2.5 rounded-full bg-[#10131C]/90 hover:bg-[#D8FF00] text-white hover:text-[#08090D] border-2 border-[#D8FF00]/80 shadow-[0_0_26px_rgba(216,255,0,0.26)] backdrop-blur-md font-bold text-sm sm:text-lg tracking-[0.14em] transition-all duration-150 active:scale-95 cursor-pointer whitespace-nowrap landscape-compact-title-play"
+            className="group relative overflow-hidden min-h-[44px] px-10 py-2 rounded-full bg-[#10131C]/90 hover:bg-[#D8FF00] text-white hover:text-[#08090D] border-2 border-[#D8FF00]/80 shadow-[0_0_26px_rgba(216,255,0,0.26)] backdrop-blur-md font-bold text-base tracking-[0.14em] transition-all duration-150 active:scale-95 cursor-pointer whitespace-nowrap"
             style={{ fontFamily: 'var(--font-display)' }}
           >
-            <span className="inline-flex items-center gap-2.5">
+            <span className="inline-flex items-center gap-2">
               <Play className="w-4 h-4 fill-current" />
               <span>{isAuthenticatedOrGuest ? 'PRESS TO PLAY' : 'LOGIN TO PLAY'}</span>
             </span>
           </button>
-          <span className="text-[11px] font-mono text-slate-300/90 tracking-widest landscape-compact-title-sub">
+          <span className="text-[10.5px] font-mono text-slate-300/90 tracking-widest text-center">
             {isAuthenticatedOrGuest ? 'กดที่ตู้เกมหรือปุ่มเพื่อเริ่มเล่น' : 'เข้าสู่ระบบหรือเลือกเล่นแบบ Guest'}
           </span>
         </div>
@@ -416,7 +420,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         {/* Bottom Right: ZZZ Circular Action Dock */}
         <div className="pointer-events-auto relative flex items-center gap-2">
           {showServerInfo && (
-            <div className="absolute bottom-13 right-0 w-60 rounded-2xl bg-[#151822]/95 border border-white/15 p-3 shadow-2xl backdrop-blur-md text-xs space-y-1.5">
+            <div className="absolute bottom-12 right-0 w-60 rounded-2xl bg-[#151822]/95 border border-white/15 p-3 shadow-2xl backdrop-blur-md text-xs space-y-1.5">
               <div className="font-bold text-white">สถานะการบันทึกข้อมูล</div>
               <div className="text-slate-300 leading-relaxed">
                 {session.mode === 'FIREBASE'
@@ -437,7 +441,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               setShowServerInfo((v) => !v);
             }}
             aria-label="ข้อมูลการซิงค์เซฟ"
-            className="h-10 w-10 rounded-full bg-[#12151E]/85 hover:bg-[#1E2332] border border-white/15 text-slate-200 flex items-center justify-center backdrop-blur-md transition-colors cursor-pointer shadow-lg"
+            className="h-9 w-9 rounded-full bg-[#12151E]/85 hover:bg-[#1E2332] border border-white/15 text-slate-200 flex items-center justify-center backdrop-blur-md transition-colors cursor-pointer shadow-lg"
           >
             <Info className="w-4 h-4 text-cyan-300" />
           </button>
@@ -449,7 +453,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             }}
             aria-label={soundEnabled ? 'ปิดเสียง' : 'เปิดเสียง'}
             title={soundEnabled ? 'ปิดเสียงทั้งหมด' : 'เปิดเสียงทั้งหมด'}
-            className="h-10 w-10 rounded-full bg-[#12151E]/85 hover:bg-[#1E2332] border border-white/15 text-slate-200 flex items-center justify-center backdrop-blur-md transition-colors cursor-pointer shadow-lg"
+            className="h-9 w-9 rounded-full bg-[#12151E]/85 hover:bg-[#1E2332] border border-white/15 text-slate-200 flex items-center justify-center backdrop-blur-md transition-colors cursor-pointer shadow-lg"
           >
             {soundEnabled ? (
               <Volume2 className="w-4 h-4 text-[#D8FF00]" />
@@ -466,7 +470,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             }}
             aria-label="ตั้งค่าเสียง"
             title="ตั้งค่าเสียง (Sound Settings)"
-            className="h-10 w-10 rounded-full bg-[#12151E]/85 hover:bg-[#1E2332] border border-white/15 text-slate-200 flex items-center justify-center backdrop-blur-md transition-colors cursor-pointer shadow-lg"
+            className="h-9 w-9 rounded-full bg-[#12151E]/85 hover:bg-[#1E2332] border border-white/15 text-slate-200 flex items-center justify-center backdrop-blur-md transition-colors cursor-pointer shadow-lg"
           >
             <SlidersHorizontal className="w-4 h-4 text-amber-300" />
           </button>
@@ -478,7 +482,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               onOpenAuthModal();
             }}
             aria-label="จัดการบัญชี"
-            className="h-10 w-10 rounded-full bg-[#12151E]/85 hover:bg-[#1E2332] border border-white/15 text-slate-200 flex items-center justify-center backdrop-blur-md transition-colors cursor-pointer shadow-lg"
+            className="h-9 w-9 rounded-full bg-[#12151E]/85 hover:bg-[#1E2332] border border-white/15 text-slate-200 flex items-center justify-center backdrop-blur-md transition-colors cursor-pointer shadow-lg"
           >
             <UserIcon className="w-4 h-4 text-white" />
           </button>

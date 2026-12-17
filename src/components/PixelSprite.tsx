@@ -214,7 +214,7 @@ export const ArenaBeamFx: React.FC<ArenaBeamFxProps> = ({ direction, tone }) => 
 
   return (
     <div
-      className={`pointer-events-none absolute inset-x-10 sm:inset-x-24 top-1/2 -translate-y-1/2 z-30 flex items-center justify-center ${
+      className={`pointer-events-none absolute inset-x-10 sm:inset-x-24 bottom-16 sm:bottom-24 z-30 flex items-center justify-center ${
         direction === 'HERO_TO_ENEMY' ? 'animate-beam-hero' : 'animate-beam-enemy'
       }`}
     >

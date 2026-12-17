@@ -1828,7 +1828,7 @@ export const RiderChessArena: React.FC<RiderChessArenaProps> = ({
       {/* AUGMENT CHOICE MODAL (2-1, 3-1, 4-1) */}
       {pendingAugmentChoices && (
         <div className="fixed inset-0 z-[90] bg-black/80 backdrop-blur-xs flex items-center justify-center p-3">
-          <div className="w-full max-w-3xl max-h-[92dvh] overflow-y-auto bg-[#0D1224]/95 pixel-frame-gold p-3 sm:p-4 space-y-3">
+          <div className="w-full max-w-3xl max-h-[92%] overflow-y-auto bg-[#0D1224]/95 pixel-frame-gold p-3 sm:p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Sparkles className="w-5 h-5 text-amber-300" />
@@ -1889,7 +1889,7 @@ export const RiderChessArena: React.FC<RiderChessArenaProps> = ({
       {/* GOLDEN SPATULA & ITEM RECIPES MODAL */}
       {showRecipes && (
         <div className="fixed inset-0 z-[90] bg-black/80 backdrop-blur-xs flex items-center justify-center p-3">
-          <div className="w-full max-w-3xl max-h-[88dvh] bg-[#0D1224]/95 pixel-frame-gold flex flex-col overflow-hidden">
+          <div className="w-full max-w-3xl max-h-[90%] bg-[#0D1224]/95 pixel-frame-gold flex flex-col overflow-hidden">
             <div className="px-4 py-2.5 bg-[#171533] border-b border-black flex items-center justify-between">
               <span className="text-sm font-bold text-amber-300" style={{ fontFamily: 'var(--font-display)' }}>
                 🍳 GOLDEN SPATULA & ITEM CRAFTING GUIDE
@@ -1936,7 +1936,7 @@ export const RiderChessArena: React.FC<RiderChessArenaProps> = ({
       {/* MATCH OVER / VICTORY MODAL */}
       {matchResult && (
         <div className="fixed inset-0 z-[95] bg-black/85 backdrop-blur-xs flex items-center justify-center p-3">
-          <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto bg-[#0E1326]/95 pixel-frame-gold p-4 sm:p-5 text-center space-y-3">
+          <div className="w-full max-w-md max-h-[92%] overflow-y-auto bg-[#0E1326]/95 pixel-frame-gold p-4 sm:p-5 text-center space-y-3">
             <div className="w-14 h-14 mx-auto bg-amber-500/20 border-2 border-amber-400 flex items-center justify-center">
               <Trophy className="w-8 h-8 text-amber-300" />
             </div>

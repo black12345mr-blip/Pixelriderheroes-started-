@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Backpack, BookOpen, Compass, Gift, Lock, LogOut, MoreHorizontal, Plus, RotateCcw, Shield, SlidersHorizontal, Smartphone, Sparkles, Swords, Ticket, Users, Volume2, VolumeX, X } from 'lucide-react';
+import { Backpack, BookOpen, Compass, Gift, HelpCircle, Lock, LogOut, MoreHorizontal, Plus, RotateCcw, Shield, SlidersHorizontal, Smartphone, Sparkles, Swords, Ticket, Users, Volume2, VolumeX, X } from 'lucide-react';
 import { User as FirebaseUser } from 'firebase/auth';
 import { AuthModal } from './components/AuthModal';
 import { BattleView } from './components/BattleView';
@@ -11,9 +11,12 @@ import { ModeBattleConfig, ModeBattleModal } from './components/ModeBattleModal'
 import { ModesHubView } from './components/ModesHubView';
 import { MutekiHenshinCutscene } from './components/MutekiHenshinCutscene';
 import { MythicEventView } from './components/MythicEventView';
+import { OfflineIndicator } from './components/OfflineIndicator';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import { RedeemCodeModal } from './components/RedeemCodeModal';
 import { SceneTransition, SceneTransitionConfig } from './components/SceneTransition';
 import { SoundSettingsModal } from './components/SoundSettingsModal';
+import { getRookieRoadmap, GuideTargetPanel, StarterGuideModal } from './components/StarterGuideModal';
 import { SummonView } from './components/SummonView';
 import { TeamView } from './components/TeamView';
 import { TitleScreen } from './components/TitleScreen';
@@ -206,6 +209,8 @@ export default function App() {
   const [hoverInfiniteBtn, setHoverInfiniteBtn] = useState(false);
   const [showMutekiHenshin, setShowMutekiHenshin] = useState(false);
   const [showSoundSettings, setShowSoundSettings] = useState(false);
+  const [showStarterGuide, setShowStarterGuide] = useState(false);
+  const autoShownWelcomeRef = React.useRef(false);
   const [focusHeroId, setFocusHeroId] = useState<string | null>(null);
   const [sceneTransition, setSceneTransition] = useState<SceneTransitionConfig | null>(null);
   const transitionSeqRef = React.useRef(0);
@@ -269,9 +274,29 @@ export default function App() {
 
   const commanderProgress = getCommanderProgress(save);
   const commanderLevel = commanderProgress.level;
+  const rookieRoadmap = getRookieRoadmap(save);
   const modeTut = save.modeTutorials;
   const isModeAlertOpen = Boolean(modeTut?.activeMode && modeTut.phase === 'ALERT_UNLOCK');
   const isModeGuideLocked = Boolean(modeTut?.activeMode && modeTut.phase === 'GUIDE_INSIDE');
+
+  useEffect(() => {
+    if (screen !== 'GAME' || autoShownWelcomeRef.current) return;
+    if (isModeAlertOpen || isModeGuideLocked) return;
+    const unlockedCount = Object.values(save.heroes).filter((h) => h.unlocked).length;
+    if (save.totalBattlesWon === 0 && unlockedCount === 0) {
+      autoShownWelcomeRef.current = true;
+      try {
+        const seen = window.localStorage.getItem('pixel_rider_seen_welcome_v1');
+        if (seen !== '1') {
+          window.localStorage.setItem('pixel_rider_seen_welcome_v1', '1');
+          const timer = window.setTimeout(() => setShowStarterGuide(true), 450);
+          return () => window.clearTimeout(timer);
+        }
+      } catch {
+        // Ignore storage access errors
+      }
+    }
+  }, [screen, save.totalBattlesWon, save.heroes, isModeAlertOpen, isModeGuideLocked]);
 
   useEffect(() => {
     let active = true;
@@ -1284,7 +1309,7 @@ export default function App() {
           />
         </>
       ) : (
-      <div className="relative w-full h-[100dvh] overflow-hidden bg-[#090B10] text-[#F1EDE4]">
+      <div className="relative w-full h-full overflow-hidden bg-[#090B10] text-[#F1EDE4]">
       {/* LIVE FULL-SCREEN INFINITE MODE BATTLE ARENA */}
       <BattleView
         save={save}
@@ -1294,8 +1319,13 @@ export default function App() {
         onGoToTeam={() => handleOpenPanel('TEAM')}
         onGoToHeroes={() => handleOpenPanel('HEROES')}
         onGoToSummon={() => handleOpenPanel('SUMMON')}
+        onGoToModes={() => handleOpenPanel('MODES')}
         onAutoAssignTeam={handleAutoAssignBestTeam}
         onToggleHeroForm={handleToggleHeroForm}
+        onOpenGuide={() => {
+          soundFx.tap();
+          setShowStarterGuide(true);
+        }}
         onTransitionToStage={(subtitle, applyStage) =>
           triggerSceneTransition({ subtitle, durationMs: 1150 }, applyStage)
         }
@@ -1308,10 +1338,10 @@ export default function App() {
         }}
       />
 
-      {/* FULL-WIDTH PROPORTIONAL TOP HUD BAR (Hidden when entering dedicated full-screen Genshin-style spaces) */}
+      {/* SLIM TRANSLUCENT ROBLOX-STYLE TOP HUD BAR */}
       {!isSpaceOpen && (
-      <header className="fixed top-0 left-0 right-0 z-30 h-14 bg-[#0C0E18]/92 border-b-2 border-[#06070C] px-2.5 sm:pl-4 flex items-center justify-between gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar pt-safe landscape-compact-header">
-        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+      <header className="fixed top-0 left-0 right-0 z-30 h-11 bg-[#090C16]/82 backdrop-blur-xs border-b border-white/12 px-2.5 flex items-center justify-between gap-2 overflow-x-auto no-scrollbar pt-safe">
+        <div className="flex items-center gap-1.5 min-w-0">
           <button
             disabled={isModeAlertOpen || isModeGuideLocked}
             onClick={() => {
@@ -1320,29 +1350,29 @@ export default function App() {
               returnToTitleWithTransition();
             }}
             title="Back to Title Screen"
-            className={`min-h-[36px] px-2.5 bg-[#1B1836] text-slate-200 pixel-btn flex items-center gap-1.5 text-xs font-bold shrink-0 ${
+            className={`h-8 px-2.5 bg-[#1B1836] text-slate-200 pixel-btn flex items-center gap-1.5 text-[11px] font-bold shrink-0 ${
               isModeAlertOpen || isModeGuideLocked
                 ? 'opacity-45 cursor-not-allowed'
                 : 'hover:bg-[#26224C] cursor-pointer'
             }`}
           >
             <LogOut className="w-3.5 h-3.5 text-amber-300" />
-            <span className="hidden md:inline">TITLE</span>
+            <span>TITLE</span>
           </button>
 
           <div
             className="bg-[#1B1836] pixel-frame px-2.5 py-1 flex items-center gap-2 shrink-0"
             title={`Commander LV ${commanderLevel} (${commanderProgress.currentLevelExp.toLocaleString()}/${commanderProgress.nextLevelExp.toLocaleString()} Trailblaze EXP · ${save.expPool.toLocaleString()} Hero EXP)`}
           >
-            <span className="text-xs font-mono font-bold text-amber-300">LV {commanderLevel}</span>
-            <div className="w-14 sm:w-24 h-2.5 bg-[#090B10] border border-black overflow-hidden">
+            <span className="text-[11px] font-mono font-bold text-amber-300">LV {commanderLevel}</span>
+            <div className="w-20 h-2 bg-[#090B10] border border-black overflow-hidden">
               <div
                 className="h-full bg-violet-500 transition-all"
                 style={{ width: `${commanderProgress.progressPct}%` }}
               />
             </div>
             <span className="hidden lg:inline text-[10px] font-mono tabular-nums text-slate-300">
-              {commanderProgress.currentLevelExp.toLocaleString()}/{commanderProgress.nextLevelExp.toLocaleString()} TB EXP
+              {commanderProgress.currentLevelExp.toLocaleString()}/{commanderProgress.nextLevelExp.toLocaleString()} TB
             </span>
           </div>
 
@@ -1350,9 +1380,9 @@ export default function App() {
             onClick={handleToggleMasterSound}
             aria-label={save.soundEnabled ? 'Mute sound' : 'Unmute sound'}
             title={save.soundEnabled ? 'ปิดเสียงทั้งหมด' : 'เปิดเสียงทั้งหมด'}
-            className="min-h-[36px] min-w-[36px] bg-[#1B1836] hover:bg-[#26224C] text-slate-200 pixel-btn flex items-center justify-center cursor-pointer shrink-0"
+            className="h-8 w-8 bg-[#1B1836] hover:bg-[#26224C] text-slate-200 pixel-btn flex items-center justify-center cursor-pointer shrink-0"
           >
-            {save.soundEnabled ? <Volume2 className="w-4 h-4 text-amber-300" /> : <VolumeX className="w-4 h-4 text-slate-500" />}
+            {save.soundEnabled ? <Volume2 className="w-3.5 h-3.5 text-amber-300" /> : <VolumeX className="w-3.5 h-3.5 text-slate-500" />}
           </button>
 
           <button
@@ -1362,37 +1392,55 @@ export default function App() {
             }}
             aria-label="ตั้งค่าเสียง"
             title="ตั้งค่าเสียง (Sound Settings)"
-            className="min-h-[36px] min-w-[36px] px-2 bg-[#1B1836] hover:bg-[#26224C] text-slate-200 pixel-btn flex items-center justify-center gap-1 cursor-pointer shrink-0"
+            className="h-8 px-2 bg-[#1B1836] hover:bg-[#26224C] text-slate-200 pixel-btn flex items-center justify-center gap-1 cursor-pointer shrink-0"
           >
             <SlidersHorizontal className="w-3.5 h-3.5 text-[#D8FF00]" />
-            <span className="hidden lg:inline text-[11px] font-bold">เสียง</span>
+            <span className="text-[11px] font-bold">เสียง</span>
           </button>
+
+          <button
+            onClick={() => {
+              soundFx.tap();
+              setShowStarterGuide(true);
+            }}
+            aria-label="คู่มือผู้เล่นใหม่"
+            title="คู่มือผู้เล่นใหม่ & วิธีเล่น"
+            className="relative h-8 px-2 bg-[#1B1836] hover:bg-[#26224C] text-amber-300 pixel-btn flex items-center justify-center gap-1 cursor-pointer shrink-0"
+          >
+            <HelpCircle className="w-3.5 h-3.5" />
+            <span className="text-[11px] font-bold">คู่มือ</span>
+            {!rookieRoadmap.allDone && (
+              <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-400 border border-black animate-pulse" />
+            )}
+          </button>
+
+          <PWAInstallButton variant="hud" />
         </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             onClick={handleClaimIdle}
             title="Claim Idle Chest Rewards"
-            className="min-h-[36px] px-2.5 bg-[#1B1836] hover:bg-[#26214D] text-amber-300 pixel-btn flex items-center gap-1.5 text-xs font-bold cursor-pointer"
+            className="h-8 px-2.5 bg-[#1B1836] hover:bg-[#26214D] text-amber-300 pixel-btn flex items-center gap-1.5 text-[11px] font-bold cursor-pointer"
           >
             <Gift className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">CHEST</span>
+            <span>CHEST</span>
           </button>
 
-          <div className="bg-[#1B1836] pixel-frame px-2.5 py-1 flex items-center gap-1 text-xs font-mono tabular-nums">
+          <div className="bg-[#1B1836] pixel-frame px-2.5 py-1 flex items-center gap-1 text-[11px] font-mono tabular-nums">
             <span className="text-amber-300 font-bold">{save.gold.toLocaleString()}</span>
             <span className="text-slate-400 text-[10px]">G</span>
           </div>
 
-          <div className="bg-[#1B1836] pixel-frame pl-2.5 pr-1 py-0.5 flex items-center gap-1.5 text-xs font-mono tabular-nums">
+          <div className="bg-[#1B1836] pixel-frame pl-2.5 pr-1 py-0.5 flex items-center gap-1.5 text-[11px] font-mono tabular-nums">
             <span className="text-sky-300 font-bold">{save.gems.toLocaleString()}</span>
             <span className="text-slate-400 text-[10px]">GEM</span>
             <button
               onClick={() => handleOpenPanel('SUMMON')}
               aria-label="Open Summon"
-              className="w-6 h-6 bg-emerald-600 hover:bg-emerald-500 text-white pixel-btn flex items-center justify-center cursor-pointer"
+              className="w-5 h-5 bg-emerald-600 hover:bg-emerald-500 text-white pixel-btn flex items-center justify-center cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className="w-3 h-3" />
             </button>
           </div>
         </div>
@@ -1566,17 +1614,17 @@ export default function App() {
             />
 
             {/* Genshin-Style Full-Width Top Navigation Bar */}
-            <header className="relative z-10 h-14 px-3 sm:px-6 bg-[#070A14]/75 backdrop-blur-md border-b border-white/12 flex items-center justify-between gap-2 sm:gap-4 shrink-0 pt-safe">
+            <header className="relative z-10 h-12 px-4 bg-[#070A14]/75 backdrop-blur-md border-b border-white/12 flex items-center justify-between gap-3 shrink-0 pt-safe">
               {/* Left: Area Icon & Realm Title */}
               <div className="flex items-center gap-2.5 min-w-0 shrink-0">
                 <div
-                  className={`w-8 h-8 bg-gradient-to-br ${spaceMeta.iconBg} border border-white/25 flex items-center justify-center shrink-0 shadow-md`}
+                  className={`w-7 h-7 bg-gradient-to-br ${spaceMeta.iconBg} border border-white/25 flex items-center justify-center shrink-0 shadow-md`}
                 >
-                  <SpaceIcon className="w-4 h-4 text-white" />
+                  <SpaceIcon className="w-3.5 h-3.5 text-white" />
                 </div>
                 <div className="min-w-0">
                   <div
-                    className={`text-xs sm:text-sm font-bold tracking-wider truncate ${spaceMeta.accentText}`}
+                    className={`text-xs font-bold tracking-wider truncate ${spaceMeta.accentText}`}
                     style={{ fontFamily: 'var(--font-display)' }}
                   >
                     {activePanel === 'MODES' && isModeGuideLocked && modeTut?.activeMode
@@ -1592,7 +1640,7 @@ export default function App() {
               {/* Center: Quick-Jump Area Tabs */}
               <nav
                 aria-label="Game Spaces"
-                className="hidden sm:flex items-center gap-1 overflow-x-auto no-scrollbar"
+                className="flex items-center gap-1 overflow-x-auto no-scrollbar"
               >
                 {DOCK_ITEMS.filter((item) => item.id !== 'BATTLE').map((item) => {
                   const TabIcon = item.icon;
@@ -1604,7 +1652,7 @@ export default function App() {
                       disabled={blocked || isModeAlertOpen}
                       onClick={() => handleOpenPanel(item.id)}
                       title={item.label}
-                      className={`px-2 lg:px-2.5 py-1.5 text-[11px] font-bold flex items-center gap-1.5 border transition-colors shrink-0 ${
+                      className={`px-2.5 py-1 text-[11px] font-bold flex items-center gap-1.5 border transition-colors shrink-0 ${
                         blocked || isModeAlertOpen
                           ? 'opacity-35 cursor-not-allowed bg-transparent border-transparent text-slate-500'
                           : isTabActive
@@ -1613,7 +1661,7 @@ export default function App() {
                       }`}
                     >
                       <TabIcon className="w-3.5 h-3.5" />
-                      <span className="hidden lg:inline">{item.label}</span>
+                      <span>{item.label}</span>
                     </button>
                   );
                 })}
@@ -1633,17 +1681,17 @@ export default function App() {
                           <span className="w-[1px] h-3.5 bg-white/15" />
                         </>
                       )}
-                      <span className="hidden sm:inline-flex items-center gap-1 text-amber-200">
+                      <span className="inline-flex items-center gap-1 text-amber-200">
                         <span className="text-amber-300">✦</span>
                         <span>{save.starglitter}</span>
                       </span>
-                      <span className="hidden sm:block w-[1px] h-3.5 bg-white/15" />
+                      <span className="w-[1px] h-3.5 bg-white/15" />
                     </>
                   )}
-                  <span className="hidden sm:inline text-amber-300 font-bold">
+                  <span className="text-amber-300 font-bold">
                     {save.gold.toLocaleString()} <span className="text-[10px] text-slate-400">G</span>
                   </span>
-                  <span className="hidden sm:block w-[1px] h-3.5 bg-white/15" />
+                  <span className="w-[1px] h-3.5 bg-white/15" />
                   <span className="text-sky-300 font-bold">
                     {save.gems.toLocaleString()} <span className="text-[10px] text-slate-400">GEM</span>
                   </span>
@@ -1660,16 +1708,16 @@ export default function App() {
                 </div>
 
                 {isModeGuideLocked ? (
-                  <div className="min-h-[36px] px-2.5 py-1 bg-amber-950/80 border border-amber-400/60 text-amber-200 text-xs font-bold inline-flex items-center gap-1.5 shrink-0">
+                  <div className="h-8 px-2.5 py-1 bg-amber-950/80 border border-amber-400/60 text-amber-200 text-xs font-bold inline-flex items-center gap-1.5 shrink-0">
                     <Lock className="w-3.5 h-3.5 text-amber-300" />
-                    <span className="hidden sm:inline">กรุณาเรียนจบ Tutorial ก่อนออก</span>
+                    <span>กรุณาเรียนจบ Tutorial ก่อนออก</span>
                   </div>
                 ) : (
                   <button
                     onClick={() => handleOpenPanel('BATTLE')}
                     aria-label="กลับสู่สนามรบ"
                     title="กลับสู่สนามรบ"
-                    className="w-9 h-9 rounded-full bg-[#EDE5D4] hover:bg-white text-[#1E222F] border-2 border-[#C8B899] flex items-center justify-center cursor-pointer shadow-md transition-colors shrink-0"
+                    className="w-8 h-8 rounded-full bg-[#EDE5D4] hover:bg-white text-[#1E222F] border-2 border-[#C8B899] flex items-center justify-center cursor-pointer shadow-md transition-colors shrink-0"
                   >
                     <X className="w-4 h-4 stroke-[2.5]" />
                   </button>
@@ -1678,11 +1726,7 @@ export default function App() {
             </header>
 
             {/* Full-Width Realm Workspace */}
-            <main
-              className={`relative z-10 flex-1 min-h-0 flex flex-col w-full max-w-[1440px] mx-auto px-3 sm:px-6 py-3 sm:py-4 ${
-                activePanel === 'SUMMON' ? 'overflow-hidden' : 'overflow-y-auto'
-              }`}
-            >
+            <main className="relative z-10 flex-1 min-h-0 flex flex-col w-full max-w-[1440px] mx-auto px-4 py-3 overflow-y-auto">
               {activePanel === 'MODES' && (
                 <ModesHubView
                   save={save}
@@ -1781,7 +1825,7 @@ export default function App() {
       {/* MORE MENU MODAL (Opened from bottom-right MORE button) */}
       {showMoreModal && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-          <div className="w-full max-w-md max-h-[94dvh] flex flex-col bg-[#121424] pixel-frame-gold overflow-hidden">
+          <div className="w-full max-w-md max-h-[92%] flex flex-col bg-[#121424] pixel-frame-gold overflow-hidden">
             <div className="px-4 py-3 bg-[#191636] border-b-2 border-[#090A0F] flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <MoreHorizontal className="w-4 h-4 text-sky-300" />
@@ -1809,6 +1853,23 @@ export default function App() {
                 onClick={() => {
                   soundFx.tap();
                   setShowMoreModal(false);
+                  setShowStarterGuide(true);
+                }}
+                className="w-full min-h-[44px] px-4 py-2 bg-gradient-to-r from-[#242048] to-[#1D243B] hover:brightness-110 text-amber-200 text-xs font-bold pixel-btn flex items-center justify-between cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <HelpCircle className="w-4 h-4 text-amber-300" />
+                  <span>คู่มือผู้เล่นใหม่ &amp; วิธีเล่นทุกโหมด</span>
+                </span>
+                <span className="font-mono text-emerald-300">
+                  {rookieRoadmap.completedCount}/{rookieRoadmap.steps.length}
+                </span>
+              </button>
+
+              <button
+                onClick={() => {
+                  soundFx.tap();
+                  setShowMoreModal(false);
                   setShowRedeemModal(true);
                 }}
                 className="w-full min-h-[44px] px-4 py-2 bg-[#1D243B] hover:bg-[#27314F] text-amber-200 text-xs font-bold pixel-btn flex items-center justify-between cursor-pointer"
@@ -1819,6 +1880,8 @@ export default function App() {
                 </span>
                 <span className="font-mono text-amber-300">REDEEM</span>
               </button>
+
+              <PWAInstallButton variant="menu" />
 
               <button
                 onClick={() => {
@@ -2021,7 +2084,7 @@ export default function App() {
         if (!def) return null;
         return (
           <div className="fixed inset-0 z-[80] bg-black/85 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
-            <div className="w-full max-w-md max-h-[94dvh] overflow-y-auto bg-[#121528] pixel-frame-gold p-4 sm:p-6 space-y-3 sm:space-y-4 text-center shadow-[0_0_40px_rgba(251,191,36,0.35)]">
+            <div className="w-full max-w-md max-h-[92%] overflow-y-auto bg-[#121528] pixel-frame-gold p-4 sm:p-6 space-y-3 sm:space-y-4 text-center shadow-[0_0_40px_rgba(251,191,36,0.35)]">
               <div className="w-14 h-14 mx-auto bg-amber-500/15 border-2 border-amber-400 flex items-center justify-center">
                 <Sparkles className="w-7 h-7 text-amber-300 animate-pulse" />
               </div>
@@ -2081,9 +2144,17 @@ export default function App() {
         onClose={() => setShowSoundSettings(false)}
       />
 
-      {/* Portrait Mobile Nav removed — Landscape-first left dock is always active */}
+      {/* ROOKIE COMMANDER STARTER GUIDE MODAL */}
+      <StarterGuideModal
+        open={showStarterGuide}
+        save={save}
+        onClose={() => setShowStarterGuide(false)}
+        onNavigate={(panel: GuideTargetPanel) => handleOpenPanel(panel)}
+      />
+
       </div>
       )}
+      <OfflineIndicator />
       <SceneTransition
         config={sceneTransition}
         onMidpoint={() => {

@@ -1157,9 +1157,9 @@ export const ModeBattleModal: React.FC<{
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 landscape-mode-modal-wrap">
+    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
       <div
-        className={`relative w-full max-w-5xl h-[88dvh] max-h-[720px] bg-[#090B10] border-2 border-[#D9B675] shadow-2xl flex flex-col overflow-hidden landscape-mode-modal ${
+        className={`relative w-full max-w-5xl h-[90%] max-h-[720px] bg-[#090B10] border-2 border-[#D9B675] shadow-2xl flex flex-col overflow-hidden ${
           arenaShake ? 'animate-arena-shake' : ''
         }`}
       >
@@ -1258,10 +1258,10 @@ export const ModeBattleModal: React.FC<{
         )}
 
         {/* Combat Floor */}
-        <div className="relative z-10 flex-1 min-h-0 flex items-center justify-between px-2.5 sm:px-8 py-2 sm:py-3 landscape-mode-floor">
+        <div className="relative z-10 flex-1 min-h-0 flex items-end justify-between px-4 sm:px-8 pt-2 pb-12 sm:pb-14">
           {beamFx && <ArenaBeamFx key={beamFx.id} direction={beamFx.direction} tone={beamFx.tone} />}
           {/* Left: Player Squad */}
-          <div className="w-1/2 flex flex-row items-center justify-center gap-1.5 sm:gap-4">
+          <div className="w-1/2 flex flex-row items-end justify-center gap-2 sm:gap-4">
             {heroesList.map((hero) => {
               const hpPct = Math.max(0, Math.round((hero.hp / hero.maxHp) * 100));
               const isAct = hero.uid === activeUid;
@@ -1335,14 +1335,16 @@ export const ModeBattleModal: React.FC<{
                         ▼ ACT
                       </div>
                     )}
-                    <PixelSprite
-                      character={hero.charDef}
-                      mode="BATTLE"
-                      anim={hero.anim}
-                      size={88}
-                      formMode={hero.formMode || 'BASE'}
-                      customImageUrl={hero.customImageUrl}
-                    />
+                    <span className="battle-sprite-unit inline-flex">
+                      <PixelSprite
+                        character={hero.charDef}
+                        mode="BATTLE"
+                        anim={hero.anim}
+                        size={88}
+                        formMode={hero.formMode || 'BASE'}
+                        customImageUrl={hero.customImageUrl}
+                      />
+                    </span>
                   </div>
                 </div>
               );
@@ -1350,7 +1352,7 @@ export const ModeBattleModal: React.FC<{
           </div>
 
           {/* Right: Enemies / Evolto Boss / Rival Riders */}
-          <div className="w-1/2 flex flex-row items-center justify-center gap-1.5 sm:gap-5">
+          <div className="w-1/2 flex flex-row items-end justify-center gap-2 sm:gap-5">
             {enemiesList.map((en) => {
               const hpPct = Math.max(0, Math.round((en.hp / en.maxHp) * 100));
               const isAct = en.uid === activeUid;
@@ -1429,9 +1431,11 @@ export const ModeBattleModal: React.FC<{
                         </div>
                       )}
                       {en.isRivalRider && en.charDef ? (
-                        <PixelSprite character={en.charDef} mode="BATTLE" anim={en.anim} size={88} flipX />
+                        <span className="battle-sprite-unit inline-flex">
+                          <PixelSprite character={en.charDef} mode="BATTLE" anim={en.anim} size={88} flipX />
+                        </span>
                       ) : (
-                        <span className={en.enemyDef?.isBoss ? 'boss-sprite inline-flex' : 'inline-flex'}>
+                        <span className={en.enemyDef?.isBoss ? 'battle-sprite-boss inline-flex' : 'battle-sprite-unit inline-flex'}>
                           <PixelSprite
                             enemy={en.enemyDef}
                             anim={en.anim}
@@ -1445,66 +1449,66 @@ export const ModeBattleModal: React.FC<{
               );
             })}
           </div>
-        </div>
 
-        {/* Manual Tactical Hand */}
-        {outcome === 'FIGHTING' && waitingHero && !autoBattle && waitingHero.charDef && (() => {
-          const waitingFormDef = getRiderFormDef(waitingHero.charDef.id);
-          const isFinal = waitingHero.formMode === 'FINAL' && Boolean(waitingFormDef);
-          const waitingSkills = getEffectiveSkills(waitingHero.charDef, isFinal ? 'FINAL' : 'BASE');
-          const activeName =
-            isFinal && waitingFormDef ? waitingFormDef.enhancedSkillName : waitingSkills.activeSkill.name;
-          const ultName =
-            isFinal && waitingFormDef ? waitingFormDef.enhancedUltimateName : waitingSkills.ultimateSkill.name;
-          return (
-          <div className="relative z-20 mx-auto mb-1.5 w-[95%] max-w-2xl bg-[#0D1120]/95 border border-[#D9B675]/75 p-2.5 landscape-tactical-hand">
-            <div className="flex items-center justify-between text-xs mb-1.5 pb-1 border-b border-white/10">
-              <span className="font-bold text-amber-300">เทิร์นของ {waitingHero.name}</span>
-              <span className="font-mono text-cyan-300">AP {teamAp}/3 · Energy {waitingHero.energy}/100</span>
+          {/* Manual Tactical Hand (Floating at top of floor to prevent squeezing bottom HUD) */}
+          {outcome === 'FIGHTING' && waitingHero && !autoBattle && waitingHero.charDef && (() => {
+            const waitingFormDef = getRiderFormDef(waitingHero.charDef.id);
+            const isFinal = waitingHero.formMode === 'FINAL' && Boolean(waitingFormDef);
+            const waitingSkills = getEffectiveSkills(waitingHero.charDef, isFinal ? 'FINAL' : 'BASE');
+            const activeName =
+              isFinal && waitingFormDef ? waitingFormDef.enhancedSkillName : waitingSkills.activeSkill.name;
+            const ultName =
+              isFinal && waitingFormDef ? waitingFormDef.enhancedUltimateName : waitingSkills.ultimateSkill.name;
+            return (
+            <div className="absolute top-2 left-3 right-3 z-30 mx-auto max-w-2xl bg-[#0D1120]/95 border border-[#D9B675]/80 p-2 shadow-[0_8px_28px_rgba(0,0,0,0.9)]">
+              <div className="flex items-center justify-between text-xs mb-1.5 pb-1 border-b border-white/10">
+                <span className="font-bold text-amber-300">เทิร์นของ {waitingHero.name}</span>
+                <span className="font-mono text-cyan-300">AP {teamAp}/3 · Energy {waitingHero.energy}/100</span>
+              </div>
+              <div className="grid grid-cols-4 gap-2">
+                <button
+                  onClick={() => handleManualAction('BASIC')}
+                  className="p-2 bg-[#161C33] hover:bg-[#1E2642] border border-cyan-500/40 text-left cursor-pointer"
+                >
+                  <div className="text-xs font-bold text-cyan-200 inline-flex items-center gap-1">
+                    <Swords className="w-3.5 h-3.5" /> Basic (+1 AP)
+                  </div>
+                  <div className="text-[10px] text-slate-300 truncate">{waitingSkills.basicSkill.name}</div>
+                </button>
+                <button
+                  disabled={teamAp < 1 || waitingHero.skillCooldown > 0}
+                  onClick={() => handleManualAction('ACTIVE')}
+                  className="p-2 bg-[#161C33] hover:bg-[#1E2642] border border-amber-500/40 text-left cursor-pointer disabled:opacity-40"
+                >
+                  <div className="text-xs font-bold text-amber-200 inline-flex items-center gap-1">
+                    <Zap className="w-3.5 h-3.5" /> Active (-1 AP)
+                  </div>
+                  <div className="text-[10px] text-slate-300 truncate">{activeName}</div>
+                </button>
+                <button
+                  disabled={waitingHero.energy < 100}
+                  onClick={() => handleManualAction('ULTIMATE')}
+                  className="p-2 bg-[#2B1221] hover:bg-[#3B172C] border border-rose-500/60 text-left cursor-pointer disabled:opacity-40"
+                >
+                  <div className="text-xs font-bold text-rose-200 inline-flex items-center gap-1">
+                    <Sparkles className="w-3.5 h-3.5" /> Ultimate
+                  </div>
+                  <div className="text-[10px] text-slate-300 truncate">{ultName}</div>
+                </button>
+                <button
+                  onClick={() => handleManualAction('GUARD')}
+                  className="p-2 bg-[#161C33] hover:bg-[#1E2642] border border-emerald-500/40 text-left cursor-pointer"
+                >
+                  <div className="text-xs font-bold text-emerald-200 inline-flex items-center gap-1">
+                    <Shield className="w-3.5 h-3.5" /> Guard (+1 AP)
+                  </div>
+                  <div className="text-[10px] text-slate-300">DEF +25% & Calm</div>
+                </button>
+              </div>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 landscape-tactical-hand-grid">
-              <button
-                onClick={() => handleManualAction('BASIC')}
-                className="p-2 bg-[#161C33] hover:bg-[#1E2642] border border-cyan-500/40 text-left cursor-pointer landscape-tactical-hand-card"
-              >
-                <div className="text-xs font-bold text-cyan-200 inline-flex items-center gap-1">
-                  <Swords className="w-3.5 h-3.5" /> Basic (+1 AP)
-                </div>
-                <div className="text-[10px] text-slate-300 truncate">{waitingSkills.basicSkill.name}</div>
-              </button>
-              <button
-                disabled={teamAp < 1 || waitingHero.skillCooldown > 0}
-                onClick={() => handleManualAction('ACTIVE')}
-                className="p-2 bg-[#161C33] hover:bg-[#1E2642] border border-amber-500/40 text-left cursor-pointer disabled:opacity-40 landscape-tactical-hand-card"
-              >
-                <div className="text-xs font-bold text-amber-200 inline-flex items-center gap-1">
-                  <Zap className="w-3.5 h-3.5" /> Active (-1 AP)
-                </div>
-                <div className="text-[10px] text-slate-300 truncate">{activeName}</div>
-              </button>
-              <button
-                disabled={waitingHero.energy < 100}
-                onClick={() => handleManualAction('ULTIMATE')}
-                className="p-2 bg-[#2B1221] hover:bg-[#3B172C] border border-rose-500/60 text-left cursor-pointer disabled:opacity-40 landscape-tactical-hand-card"
-              >
-                <div className="text-xs font-bold text-rose-200 inline-flex items-center gap-1">
-                  <Sparkles className="w-3.5 h-3.5" /> Ultimate
-                </div>
-                <div className="text-[10px] text-slate-300 truncate">{ultName}</div>
-              </button>
-              <button
-                onClick={() => handleManualAction('GUARD')}
-                className="p-2 bg-[#161C33] hover:bg-[#1E2642] border border-emerald-500/40 text-left cursor-pointer landscape-tactical-hand-card"
-              >
-                <div className="text-xs font-bold text-emerald-200 inline-flex items-center gap-1">
-                  <Shield className="w-3.5 h-3.5" /> Guard (+1 AP)
-                </div>
-                <div className="text-[10px] text-slate-300">DEF +25% & Calm</div>
-              </button>
-            </div>
-          </div>
-          );
-        })()}
+            );
+          })()}
+        </div>
 
         {/* HSR-Style Bottom Party Cards & Buff Strip */}
         {outcome === 'FIGHTING' && heroesList.length > 0 && (
@@ -1619,7 +1623,7 @@ export const ModeBattleModal: React.FC<{
 
           return (
             <div className="absolute inset-0 z-30 bg-[#05070E]/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
-              <div className="w-full max-w-lg max-h-[85dvh] bg-[#101424] border-2 border-[#D9B675] shadow-[0_24px_60px_rgba(0,0,0,0.9)] flex flex-col overflow-hidden">
+              <div className="w-full max-w-lg max-h-[90%] bg-[#101424] border-2 border-[#D9B675] shadow-[0_24px_60px_rgba(0,0,0,0.9)] flex flex-col overflow-hidden">
                 <div
                   className={`px-4 py-3.5 border-b border-white/10 flex items-center justify-between gap-3 ${
                     outcome === 'VICTORY'

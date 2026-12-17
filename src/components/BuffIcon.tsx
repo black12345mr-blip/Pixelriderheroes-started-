@@ -628,7 +628,7 @@ export const HeroBuffDetailModal: React.FC<HeroBuffDetailModalProps> = ({ target
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg max-h-[85dvh] bg-[#0B101E] border-2 border-[#D9B675] shadow-[0_24px_60px_rgba(0,0,0,0.95)] flex flex-col overflow-hidden"
+        className="w-full max-w-lg max-h-[90%] bg-[#0B101E] border-2 border-[#D9B675] shadow-[0_24px_60px_rgba(0,0,0,0.95)] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
