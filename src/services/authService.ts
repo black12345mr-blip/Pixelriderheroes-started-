@@ -33,15 +33,23 @@ const GUEST_SESSION_KEY = 'pixel_rider_guest_session_v1';
 
 export function getSavedGuestPreference(): boolean {
   if (typeof window === 'undefined') return false;
-  return window.localStorage.getItem(GUEST_SESSION_KEY) === '1';
+  try {
+    return window.localStorage.getItem(GUEST_SESSION_KEY) === '1';
+  } catch {
+    return false;
+  }
 }
 
 export function setSavedGuestPreference(enabled: boolean): void {
   if (typeof window === 'undefined') return;
-  if (enabled) {
-    window.localStorage.setItem(GUEST_SESSION_KEY, '1');
-  } else {
-    window.localStorage.removeItem(GUEST_SESSION_KEY);
+  try {
+    if (enabled) {
+      window.localStorage.setItem(GUEST_SESSION_KEY, '1');
+    } else {
+      window.localStorage.removeItem(GUEST_SESSION_KEY);
+    }
+  } catch {
+    // Ignore storage access errors in restricted iframes
   }
 }
 

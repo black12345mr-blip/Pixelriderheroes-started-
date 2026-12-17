@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Backpack, BookOpen, Compass, Gift, HelpCircle, Lock, LogOut, MoreHorizontal, Plus, RotateCcw, Shield, SlidersHorizontal, Smartphone, Sparkles, Swords, Ticket, Users, Volume2, VolumeX, X } from 'lucide-react';
+import { Backpack, BookOpen, Compass, Gift, HelpCircle, Lock, LogOut, MonitorSmartphone, MoreHorizontal, Plus, RotateCcw, Shield, SlidersHorizontal, Smartphone, Sparkles, Swords, Ticket, Users, Volume2, VolumeX, X } from 'lucide-react';
 import { User as FirebaseUser } from 'firebase/auth';
 import { AuthModal } from './components/AuthModal';
 import { BattleView } from './components/BattleView';
 import { CodexView } from './components/CodexView';
+import { GraphicsSettingsModal } from './components/GraphicsSettingsModal';
 import { HeroesView } from './components/HeroesView';
 import { InventoryView } from './components/InventoryView';
 import { LandscapeGuard } from './components/LandscapeGuard';
@@ -14,7 +15,7 @@ import { MythicEventView } from './components/MythicEventView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { RedeemCodeModal } from './components/RedeemCodeModal';
-import { SceneTransition, SceneTransitionConfig } from './components/SceneTransition';
+import { SceneTransition, SceneTransitionConfig, SceneTransitionVariant } from './components/SceneTransition';
 import { SoundSettingsModal } from './components/SoundSettingsModal';
 import { getRookieRoadmap, GuideTargetPanel, StarterGuideModal } from './components/StarterGuideModal';
 import { SummonView } from './components/SummonView';
@@ -36,6 +37,7 @@ import {
   EquipSlot,
   EquipmentItem,
   GameModeId,
+  GraphicsSettings,
   MythicEventProgressState,
   PlayerSaveState,
   RelicSetId,
@@ -66,6 +68,12 @@ import {
   syncCloudSave,
   userToAuthSession,
 } from './services/authService';
+import {
+  applyGraphicsSettings,
+  getCurrentGraphicsSettings,
+  getQualityLabelThai,
+  normalizeGraphicsSettings,
+} from './utils/graphicsSettings';
 import { getConflictingTeamHeroId, sanitizeTeamMutualExclusion } from './utils/mutekiUnlock';
 import { normalizeSoundSettings, soundFx } from './utils/soundFx';
 
@@ -209,6 +217,7 @@ export default function App() {
   const [hoverInfiniteBtn, setHoverInfiniteBtn] = useState(false);
   const [showMutekiHenshin, setShowMutekiHenshin] = useState(false);
   const [showSoundSettings, setShowSoundSettings] = useState(false);
+  const [showGraphicsSettings, setShowGraphicsSettings] = useState(false);
   const [showStarterGuide, setShowStarterGuide] = useState(false);
   const autoShownWelcomeRef = React.useRef(false);
   const [focusHeroId, setFocusHeroId] = useState<string | null>(null);
@@ -216,6 +225,11 @@ export default function App() {
   const transitionSeqRef = React.useRef(0);
   const transitionActiveRef = React.useRef(false);
   const transitionMidpointActionRef = React.useRef<(() => void) | null>(null);
+  const latestSaveRef = React.useRef(save);
+  const latestStorageKeyRef = React.useRef(activeStorageKey);
+  const saveDirtyRef = React.useRef(false);
+  latestSaveRef.current = save;
+  latestStorageKeyRef.current = activeStorageKey;
 
   const triggerSceneTransition = React.useCallback(
     (
@@ -225,10 +239,18 @@ export default function App() {
         durationMs?: number;
         startRiderIndex?: number;
         playSound?: boolean;
+        variant?: SceneTransitionVariant;
+        showReadyBanner?: boolean;
+        readyText?: string;
+        forcePreview?: boolean;
       },
       onSwapScene: () => void
     ) => {
       if (transitionActiveRef.current) return;
+      if (!options.forcePreview && getCurrentGraphicsSettings().transitionMode === 'OFF') {
+        onSwapScene();
+        return;
+      }
       transitionActiveRef.current = true;
       const seq = ++transitionSeqRef.current;
       transitionMidpointActionRef.current = onSwapScene;
@@ -241,12 +263,51 @@ export default function App() {
         subtitle: options.subtitle,
         durationMs: options.durationMs ?? 1280,
         startRiderIndex: options.startRiderIndex ?? 0,
+        variant: options.variant ?? 'LOADING',
+        showReadyBanner: options.showReadyBanner,
+        readyText: options.readyText,
+        forcePreview: options.forcePreview,
       });
     },
     []
   );
 
+  const handleTransitionToStage = React.useCallback(
+    (subtitle: string, applyStage: () => void) => {
+      triggerSceneTransition(
+        { subtitle, durationMs: 1220, variant: 'STAGE', showReadyBanner: true },
+        applyStage
+      );
+    },
+    [triggerSceneTransition]
+  );
+
   const effectiveSoundSettings = normalizeSoundSettings(save.soundSettings, save.soundEnabled);
+  const effectiveGraphicsSettings = normalizeGraphicsSettings(save.graphicsSettings);
+
+  const handleUpdateGraphicsSettings = (nextSettings: GraphicsSettings) => {
+    const normalized = normalizeGraphicsSettings(nextSettings);
+    applyGraphicsSettings(normalized);
+    setSave((prev) => ({
+      ...prev,
+      graphicsSettings: normalized,
+    }));
+  };
+
+  const handlePreviewTransition = () => {
+    setShowGraphicsSettings(false);
+    triggerSceneTransition(
+      {
+        subtitle: 'STAGE TRANSITION · PREVIEW',
+        durationMs: 1450,
+        variant: 'STAGE',
+        showReadyBanner: true,
+        readyText: 'READY / GO!',
+        forcePreview: true,
+      },
+      () => {}
+    );
+  };
 
   const handleUpdateSoundSettings = (nextSettings: SoundSettings) => {
     const normalized = normalizeSoundSettings(nextSettings, nextSettings.masterEnabled);
@@ -310,8 +371,13 @@ export default function App() {
 
       if (user) {
         const accountKey = getAccountStorageKey(user.uid);
-        const hasAccountLocal =
-          typeof window !== 'undefined' && Boolean(window.localStorage.getItem(accountKey));
+        let hasAccountLocal = false;
+        try {
+          hasAccountLocal =
+            typeof window !== 'undefined' && Boolean(window.localStorage.getItem(accountKey));
+        } catch {
+          hasAccountLocal = false;
+        }
         const baseLocal = hasAccountLocal
           ? loadSaveState(accountKey)
           : loadSaveState(getAccountStorageKey(null));
@@ -359,17 +425,78 @@ export default function App() {
     };
   }, []);
 
+  // Apply sound settings immediately, debounce localStorage JSON serialization for mobile smoothness
   useEffect(() => {
-    persistSaveState(save, activeStorageKey);
     soundFx.applySettings(normalizeSoundSettings(save.soundSettings, save.soundEnabled));
+    saveDirtyRef.current = true;
+    const timer = window.setTimeout(() => {
+      if (!saveDirtyRef.current) return;
+      saveDirtyRef.current = false;
+      persistSaveState(latestSaveRef.current, latestStorageKeyRef.current);
+    }, 300);
+    return () => window.clearTimeout(timer);
   }, [save, activeStorageKey]);
 
-  // Preload 20 Heisei Rider pixel emblem icons so SceneTransition renders instantly without flicker
+  // Flush any pending save immediately if the user backgrounds or closes the tab/PWA
   useEffect(() => {
-    HEISEI_RIDER_EMBLEMS.forEach((emblem) => {
-      const img = new Image();
-      img.src = emblem.iconUrl;
+    const flushPendingSave = () => {
+      if (!saveDirtyRef.current) return;
+      saveDirtyRef.current = false;
+      persistSaveState(latestSaveRef.current, latestStorageKeyRef.current);
+    };
+    const onVisibilityChange = () => {
+      if (document.hidden) flushPendingSave();
+    };
+    window.addEventListener('pagehide', flushPendingSave);
+    window.addEventListener('beforeunload', flushPendingSave);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('pagehide', flushPendingSave);
+      window.removeEventListener('beforeunload', flushPendingSave);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      flushPendingSave();
+    };
+  }, []);
+
+  // Sync graphics attributes onto <html> only when a graphics field actually changes
+  useEffect(() => {
+    applyGraphicsSettings({
+      quality: effectiveGraphicsSettings.quality,
+      fpsCap: effectiveGraphicsSettings.fpsCap,
+      transitionMode: effectiveGraphicsSettings.transitionMode,
+      blurAndGlow: effectiveGraphicsSettings.blurAndGlow,
+      screenShake: effectiveGraphicsSettings.screenShake,
+      battleVfx: effectiveGraphicsSettings.battleVfx,
+      parallax: effectiveGraphicsSettings.parallax,
     });
+  }, [
+    effectiveGraphicsSettings.quality,
+    effectiveGraphicsSettings.fpsCap,
+    effectiveGraphicsSettings.transitionMode,
+    effectiveGraphicsSettings.blurAndGlow,
+    effectiveGraphicsSettings.screenShake,
+    effectiveGraphicsSettings.battleVfx,
+    effectiveGraphicsSettings.parallax,
+  ]);
+
+  // Lazily preload the 20 Heisei Rider emblems while idle so the original loading screen renders without flicker
+  useEffect(() => {
+    const preload = () => {
+      HEISEI_RIDER_EMBLEMS.forEach((emblem) => {
+        const img = new Image();
+        img.src = emblem.iconUrl;
+      });
+    };
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === 'function') {
+      const id = win.requestIdleCallback(preload, { timeout: 2000 });
+      return () => win.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(preload, 800);
+    return () => window.clearTimeout(timer);
   }, []);
 
   useEffect(() => {
@@ -454,17 +581,24 @@ export default function App() {
     if (panel === activePanel) return;
 
     if (!modeTut?.activeMode) {
-      const subtitle =
-        panel === 'BATTLE'
-          ? `INFINITE ARENA · FLOOR ${save.infiniteFloor || 1}`
-          : MENU_SPACE_META[panel].transitionSubtitle;
-      const startRiderIndex =
-        panel === 'BATTLE'
-          ? 0
-          : (['HEROES', 'TEAM', 'INVENTORY', 'SUMMON', 'MODES', 'CODEX'].indexOf(panel) * 3) %
-            HEISEI_RIDER_EMBLEMS.length;
+      const isEnteringInfinite = panel === 'BATTLE';
+      const subtitle = isEnteringInfinite
+        ? `INFINITE ARENA · FLOOR ${save.infiniteFloor || 1}`
+        : MENU_SPACE_META[panel].transitionSubtitle;
+      const startRiderIndex = isEnteringInfinite
+        ? 0
+        : (['HEROES', 'TEAM', 'INVENTORY', 'SUMMON', 'MODES', 'CODEX'].indexOf(panel) * 3) %
+          HEISEI_RIDER_EMBLEMS.length;
       triggerSceneTransition(
-        { subtitle, durationMs: 780, startRiderIndex, playSound: false },
+        isEnteringInfinite
+          ? {
+              subtitle,
+              durationMs: 1180,
+              variant: 'STAGE',
+              showReadyBanner: true,
+              playSound: false,
+            }
+          : { subtitle, durationMs: 780, startRiderIndex, playSound: false },
         () => {
           setActivePanel(panel);
         }
@@ -1196,6 +1330,8 @@ export default function App() {
       {
         subtitle: `EVENT STAGE · ${stage.stageNumber} ${stage.name}`,
         durationMs: 1240,
+        variant: 'STAGE',
+        showReadyBanner: true,
       },
       () => {
         setShowMythicEventModal(false);
@@ -1221,6 +1357,7 @@ export default function App() {
     showRedeemModal ||
     showMutekiHenshin ||
     showSoundSettings ||
+    showGraphicsSettings ||
     activeModeBattle !== null ||
     isModeAlertOpen ||
     sceneTransition !== null;
@@ -1284,6 +1421,7 @@ export default function App() {
             syncStatus={syncStatus}
             onToggleSound={handleToggleMasterSound}
             onOpenSoundSettings={() => setShowSoundSettings(true)}
+            onOpenGraphicsSettings={() => setShowGraphicsSettings(true)}
             onOpenAuthModal={() => setShowAuthModal(true)}
             onStartGame={enterGameWithTransition}
           />
@@ -1310,33 +1448,37 @@ export default function App() {
         </>
       ) : (
       <div className="relative w-full h-full overflow-hidden bg-[#090B10] text-[#F1EDE4]">
-      {/* LIVE FULL-SCREEN INFINITE MODE BATTLE ARENA */}
-      <BattleView
-        save={save}
-        isOverlayOpen={isOverlayOpen}
-        onBattleVictory={handleBattleVictory}
-        onInfiniteDefeat={handleInfiniteDefeat}
-        onGoToTeam={() => handleOpenPanel('TEAM')}
-        onGoToHeroes={() => handleOpenPanel('HEROES')}
-        onGoToSummon={() => handleOpenPanel('SUMMON')}
-        onGoToModes={() => handleOpenPanel('MODES')}
-        onAutoAssignTeam={handleAutoAssignBestTeam}
-        onToggleHeroForm={handleToggleHeroForm}
-        onOpenGuide={() => {
-          soundFx.tap();
-          setShowStarterGuide(true);
-        }}
-        onTransitionToStage={(subtitle, applyStage) =>
-          triggerSceneTransition({ subtitle, durationMs: 1150 }, applyStage)
-        }
-        onOpenEvent={openMythicEventSpace}
-        onOpenMore={() => {
-          if (isModeAlertOpen || isModeGuideLocked) return;
-          setShowMoreGuide(false);
-          setConfirmResetMore(false);
-          setShowMoreModal(true);
-        }}
-      />
+      {/* LIVE FULL-SCREEN INFINITE MODE BATTLE ARENA (paused when hidden behind menus) */}
+      <div
+        className="w-full h-full"
+        data-sprite-paused={isSpaceOpen ? '1' : undefined}
+        style={isSpaceOpen ? { visibility: 'hidden', contentVisibility: 'hidden' } : undefined}
+      >
+        <BattleView
+          save={save}
+          isOverlayOpen={isOverlayOpen}
+          onBattleVictory={handleBattleVictory}
+          onInfiniteDefeat={handleInfiniteDefeat}
+          onGoToTeam={() => handleOpenPanel('TEAM')}
+          onGoToHeroes={() => handleOpenPanel('HEROES')}
+          onGoToSummon={() => handleOpenPanel('SUMMON')}
+          onGoToModes={() => handleOpenPanel('MODES')}
+          onAutoAssignTeam={handleAutoAssignBestTeam}
+          onToggleHeroForm={handleToggleHeroForm}
+          onOpenGuide={() => {
+            soundFx.tap();
+            setShowStarterGuide(true);
+          }}
+          onTransitionToStage={handleTransitionToStage}
+          onOpenEvent={openMythicEventSpace}
+          onOpenMore={() => {
+            if (isModeAlertOpen || isModeGuideLocked) return;
+            setShowMoreGuide(false);
+            setConfirmResetMore(false);
+            setShowMoreModal(true);
+          }}
+        />
+      </div>
 
       {/* SLIM TRANSLUCENT ROBLOX-STYLE TOP HUD BAR */}
       {!isSpaceOpen && (
@@ -1392,10 +1534,23 @@ export default function App() {
             }}
             aria-label="ตั้งค่าเสียง"
             title="ตั้งค่าเสียง (Sound Settings)"
-            className="h-8 px-2 bg-[#1B1836] hover:bg-[#26224C] text-slate-200 pixel-btn flex items-center justify-center gap-1 cursor-pointer shrink-0"
+            className="h-8 px-2 bg-[#1B1836] hover:bg-[#26224C] text-slate-200 pixel-btn flex items-center justify-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
           >
             <SlidersHorizontal className="w-3.5 h-3.5 text-[#D8FF00]" />
             <span className="text-[11px] font-bold">เสียง</span>
+          </button>
+
+          <button
+            onClick={() => {
+              soundFx.tap();
+              setShowGraphicsSettings(true);
+            }}
+            aria-label="ตั้งค่ากราฟิก"
+            title="ตั้งค่ากราฟิกและความลื่นไหล"
+            className="h-8 px-2 bg-[#1B1836] hover:bg-[#26224C] text-slate-200 pixel-btn flex items-center justify-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
+          >
+            <MonitorSmartphone className="w-3.5 h-3.5 text-cyan-300" />
+            <span className="text-[11px] font-bold">กราฟิก</span>
           </button>
 
           <button
@@ -1741,7 +1896,9 @@ export default function App() {
                     triggerSceneTransition(
                       {
                         subtitle: `${cfg.modeTitle} · ${cfg.stageTitle}`,
-                        durationMs: 1220,
+                        durationMs: 1260,
+                        variant: 'STAGE',
+                        showReadyBanner: true,
                       },
                       () => setActiveModeBattle(cfg)
                     )
@@ -1927,6 +2084,23 @@ export default function App() {
                 onClick={() => {
                   soundFx.tap();
                   setShowMoreModal(false);
+                  setShowGraphicsSettings(true);
+                }}
+                className="w-full min-h-[44px] px-4 py-2 bg-[#1D243B] hover:bg-[#27314F] text-sky-200 text-xs font-bold pixel-btn flex items-center justify-between gap-2 cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-2 min-w-0">
+                  <MonitorSmartphone className="w-4 h-4 text-cyan-300 shrink-0" />
+                  <span className="truncate">ตั้งค่ากราฟิก & ความลื่นไหล</span>
+                </span>
+                <span className="font-mono text-cyan-300 whitespace-nowrap shrink-0 tabular-nums">
+                  {getQualityLabelThai(effectiveGraphicsSettings.quality)} · {effectiveGraphicsSettings.fpsCap} FPS
+                </span>
+              </button>
+
+              <button
+                onClick={() => {
+                  soundFx.tap();
+                  setShowMoreModal(false);
                   setShowAuthModal(true);
                 }}
                 className="w-full min-h-[44px] px-4 py-2 bg-[#1D243B] hover:bg-[#27314F] text-cyan-200 text-xs font-bold pixel-btn flex items-center justify-between cursor-pointer"
@@ -1999,12 +2173,21 @@ export default function App() {
           onUpdateSave={(updater) => setSave((prev) => updater(prev))}
           onClose={() => {
             if (!modeTut?.activeMode) {
+              const returningToInfinite = activePanel === 'BATTLE';
               triggerSceneTransition(
-                {
-                  subtitle: `INFINITE ARENA · FLOOR ${save.infiniteFloor || 1}`,
-                  durationMs: 760,
-                  playSound: false,
-                },
+                returningToInfinite
+                  ? {
+                      subtitle: `INFINITE ARENA · FLOOR ${save.infiniteFloor || 1}`,
+                      durationMs: 1180,
+                      variant: 'STAGE',
+                      showReadyBanner: true,
+                      playSound: false,
+                    }
+                  : {
+                      subtitle: MENU_SPACE_META[activePanel].transitionSubtitle,
+                      durationMs: 760,
+                      playSound: false,
+                    },
                 () => setShowMythicEventModal(false)
               );
               return;
@@ -2020,6 +2203,7 @@ export default function App() {
                   durationMs: 780,
                   startRiderIndex: 9,
                   playSound: false,
+                  showReadyBanner: false,
                 },
                 () => {
                   setShowMythicEventModal(false);
@@ -2056,7 +2240,7 @@ export default function App() {
               const finishFn = activeModeBattle.onFinish;
               const modeSubtitle = activeModeBattle.modeTitle;
               triggerSceneTransition(
-                { subtitle: `RETURNING · ${modeSubtitle}`, durationMs: 920, playSound: false },
+                { subtitle: `RETURNING · ${modeSubtitle}`, durationMs: 880, playSound: false, showReadyBanner: false },
                 () => {
                   finishFn(res);
                   setActiveModeBattle(null);
@@ -2067,7 +2251,7 @@ export default function App() {
               const cancelFn = activeModeBattle.onCancel;
               const modeSubtitle = activeModeBattle.modeTitle;
               triggerSceneTransition(
-                { subtitle: `RETURNING · ${modeSubtitle}`, durationMs: 900, playSound: false },
+                { subtitle: `RETURNING · ${modeSubtitle}`, durationMs: 860, playSound: false, showReadyBanner: false },
                 () => {
                   cancelFn();
                   setActiveModeBattle(null);
@@ -2154,6 +2338,13 @@ export default function App() {
 
       </div>
       )}
+      <GraphicsSettingsModal
+        open={showGraphicsSettings}
+        settings={effectiveGraphicsSettings}
+        onChange={handleUpdateGraphicsSettings}
+        onPreviewTransition={handlePreviewTransition}
+        onClose={() => setShowGraphicsSettings(false)}
+      />
       <OfflineIndicator />
       <SceneTransition
         config={sceneTransition}

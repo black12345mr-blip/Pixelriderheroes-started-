@@ -1,6 +1,7 @@
-import React, { useEffect, useRef } from 'react';
+import React, { memo, useEffect, useRef } from 'react';
 import { AnimState, CharacterDefinition, EnemyDefinition, RiderFormMode, SpriteMode } from '../types/game';
 import { drawCharacterPixelFrame, drawEnemyPixelFrame } from '../utils/pixelSpriteRenderer';
+import { registerSpriteTicker } from '../utils/spriteTicker';
 import { OooImpactVfx, OooVfxKind, isOooVfxKind } from './OooImpactVfx';
 
 interface PixelSpriteProps {
@@ -16,7 +17,7 @@ interface PixelSpriteProps {
   formMode?: RiderFormMode;
 }
 
-export const PixelSprite: React.FC<PixelSpriteProps> = ({
+const PixelSpriteInner: React.FC<PixelSpriteProps> = ({
   character,
   enemy,
   mode = 'BATTLE',
@@ -56,14 +57,10 @@ export const PixelSprite: React.FC<PixelSpriteProps> = ({
     };
 
     render();
-    const interval = window.setInterval(() => {
+    return registerSpriteTicker(canvas, effectiveFps, anim === 'IDLE', () => {
       frame = (frame + 1) % 4;
       render();
-    }, Math.max(60, Math.round(1000 / effectiveFps)));
-
-    return () => {
-      window.clearInterval(interval);
-    };
+    });
   }, [character, enemy, mode, anim, size, effectiveFps, customImageUrl, formMode]);
 
   if (customImageUrl) {
@@ -88,6 +85,22 @@ export const PixelSprite: React.FC<PixelSpriteProps> = ({
     />
   );
 };
+
+export const PixelSprite = memo(PixelSpriteInner, (prev, next) => {
+  return (
+    prev.character?.id === next.character?.id &&
+    prev.enemy?.id === next.enemy?.id &&
+    prev.enemy?.spriteId === next.enemy?.spriteId &&
+    prev.mode === next.mode &&
+    prev.anim === next.anim &&
+    prev.size === next.size &&
+    prev.customImageUrl === next.customImageUrl &&
+    prev.fps === next.fps &&
+    prev.className === next.className &&
+    prev.flipX === next.flipX &&
+    prev.formMode === next.formMode
+  );
+});
 
 export type VfxKind =
   | 'SLASH'

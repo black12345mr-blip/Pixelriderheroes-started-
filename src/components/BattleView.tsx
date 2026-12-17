@@ -1872,7 +1872,12 @@ export const BattleView: React.FC<BattleViewProps> = ({
             <button
               onClick={() => {
                 soundFx.tap();
-                startStageBattle(stage);
+                const restartCurrent = () => startStageBattle(stage);
+                if (onTransitionToStage) {
+                  onTransitionToStage(`FLOOR ${playingFloor} · ${stage.name}`, restartCurrent);
+                } else {
+                  restartCurrent();
+                }
               }}
               aria-label="Restart Wave"
               className="min-h-[30px] min-w-[32px] px-2 bg-[#1E2336] text-slate-200 pixel-btn inline-flex items-center justify-center cursor-pointer"

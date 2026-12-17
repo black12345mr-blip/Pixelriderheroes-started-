@@ -1,6 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { HEISEI_RIDER_EMBLEMS } from '../data/heiseiRiderEmblems';
+import { getCurrentGraphicsSettings } from '../utils/graphicsSettings';
+import { StagePixelTransition } from './StagePixelTransition';
+
+export type SceneTransitionVariant = 'LOADING' | 'STAGE';
 
 export interface SceneTransitionConfig {
   id: number;
@@ -8,6 +12,14 @@ export interface SceneTransitionConfig {
   subtitle?: string;
   durationMs?: number;
   startRiderIndex?: number;
+  /** 'STAGE' uses the 6-stage 16-bit pixel transition; 'LOADING' (default) uses the original Heisei emblem loading screen */
+  variant?: SceneTransitionVariant;
+  /** Whether to show the Stage 06 READY / GO! banner after the chevron reveal (STAGE variant) */
+  showReadyBanner?: boolean;
+  /** Custom ASCII text for the Stage 06 banner (defaults to "READY / GO!") */
+  readyText?: string;
+  /** Force full 6-stage preview even if user currently selected FAST/OFF */
+  forcePreview?: boolean;
 }
 
 interface SceneTransitionProps {
@@ -35,14 +47,20 @@ function getSegmentPalette(index: number): { top: string; base: string; glow: st
   return { top: '#A5F3FC', base: '#22D3EE', glow: 'rgba(34, 211, 238, 0.85)' };
 }
 
-export const SceneTransition: React.FC<SceneTransitionProps> = ({
+interface HeiseiLoadingTransitionProps {
+  config: SceneTransitionConfig;
+  onMidpoint: () => void;
+  onComplete: () => void;
+}
+
+const HeiseiLoadingTransition: React.FC<HeiseiLoadingTransitionProps> = ({
   config,
   onMidpoint,
   onComplete,
 }) => {
   const [phase, setPhase] = useState<'ENTER' | 'ACTIVE' | 'EXIT'>('ENTER');
   const [progress, setProgress] = useState(0);
-
+  const [allowGlow, setAllowGlow] = useState(() => getCurrentGraphicsSettings().blurAndGlow);
   const onMidpointRef = useRef(onMidpoint);
   const onCompleteRef = useRef(onComplete);
   onMidpointRef.current = onMidpoint;
@@ -54,24 +72,40 @@ export const SceneTransition: React.FC<SceneTransitionProps> = ({
   const skipTimersRef = useRef<number[]>([]);
 
   useEffect(() => {
-    if (!config) return;
+    const gfx = getCurrentGraphicsSettings();
+    setAllowGlow(gfx.blurAndGlow);
+
+    if (!config.forcePreview && gfx.transitionMode === 'OFF') {
+      onMidpointRef.current();
+      onCompleteRef.current();
+      return;
+    }
 
     const prefersReducedMotion =
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-
-    const totalDuration = prefersReducedMotion ? 480 : config.durationMs ?? 1260;
+    const isFast = gfx.transitionMode === 'FAST';
+    const baseDuration = config.durationMs ?? 1260;
+    const totalDuration = prefersReducedMotion
+      ? 480
+      : isFast
+        ? Math.max(420, Math.round(baseDuration * 0.55))
+        : baseDuration;
     const midpointMs = Math.min(240, Math.round(totalDuration * 0.24));
     const exitStartMs = Math.max(midpointMs + 120, totalDuration - 200);
+    const minFrameMs = gfx.fpsCap === 30 ? 32 : 16;
 
     midpointFiredRef.current = false;
     finishedRef.current = false;
     canSkipRef.current = false;
     skipTimersRef.current = [];
+
     setPhase('ENTER');
     setProgress(0);
 
     let rafId = 0;
+    let lastUpdateAt = 0;
+    let lastPct = -1;
     const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
 
     const enterTimer = window.setTimeout(() => {
@@ -103,13 +137,26 @@ export const SceneTransition: React.FC<SceneTransitionProps> = ({
 
     const barRunMs = Math.max(240, exitStartMs - 50);
     const tick = (nowTs: number) => {
+      if (finishedRef.current) return;
+      if (lastUpdateAt && nowTs - lastUpdateAt < minFrameMs) {
+        rafId = window.requestAnimationFrame(tick);
+        return;
+      }
+      lastUpdateAt = nowTs;
+
       const elapsed = nowTs - startedAt;
       const rawRatio = Math.min(1, Math.max(0, elapsed / barRunMs));
       const eased =
         rawRatio < 0.5
           ? 2 * rawRatio * rawRatio
           : 1 - Math.pow(-2 * rawRatio + 2, 2) / 2;
-      setProgress(eased);
+
+      const pct = Math.round(eased * 100);
+      if (pct !== lastPct) {
+        lastPct = pct;
+        setProgress(eased);
+      }
+
       if (rawRatio < 1 && !finishedRef.current) {
         rafId = window.requestAnimationFrame(tick);
       }
@@ -149,15 +196,12 @@ export const SceneTransition: React.FC<SceneTransitionProps> = ({
 
   const activeRiderIndex = useMemo(() => {
     const total = HEISEI_RIDER_EMBLEMS.length;
-    const offset = config?.startRiderIndex ?? 0;
+    const offset = config.startRiderIndex ?? 0;
     const rawIdx = Math.min(total - 1, Math.floor(progress * total));
     return (rawIdx + offset) % total;
-  }, [progress, config?.startRiderIndex]);
+  }, [progress, config.startRiderIndex]);
 
   const activeRider = HEISEI_RIDER_EMBLEMS[activeRiderIndex] || HEISEI_RIDER_EMBLEMS[0];
-
-  if (!config) return null;
-
   const isVisible = phase === 'ACTIVE';
 
   return (
@@ -214,7 +258,6 @@ export const SceneTransition: React.FC<SceneTransitionProps> = ({
             const totalOffset = (activeRiderIndex - (config.startRiderIndex ?? 0) + 20) % 20;
             const itemOffset = (idx - (config.startRiderIndex ?? 0) + 20) % 20;
             const isIlluminated = itemOffset <= totalOffset;
-
             return (
               <div
                 key={emblem.id}
@@ -227,11 +270,13 @@ export const SceneTransition: React.FC<SceneTransitionProps> = ({
                       : 'scale-95 opacity-30 grayscale brightness-75'
                 }`}
                 style={{
-                  filter: isActive
-                    ? `drop-shadow(0 0 10px ${emblem.glowColor}) drop-shadow(0 0 4px rgba(254, 240, 138, 0.85))`
-                    : isIlluminated
-                      ? `drop-shadow(0 0 6px ${emblem.glowColor})`
-                      : undefined,
+                  filter: !allowGlow
+                    ? undefined
+                    : isActive
+                      ? `drop-shadow(0 0 10px ${emblem.glowColor}) drop-shadow(0 0 4px rgba(254, 240, 138, 0.85))`
+                      : isIlluminated
+                        ? `drop-shadow(0 0 6px ${emblem.glowColor})`
+                        : undefined,
                 }}
               >
                 {/* Golden Pixel Halo + 4-Point Pixel Sparkles around the Active Rider Emblem */}
@@ -240,8 +285,9 @@ export const SceneTransition: React.FC<SceneTransitionProps> = ({
                     <span
                       className="pointer-events-none absolute -inset-1.5 sm:-inset-2 border-2 border-amber-300/90 bg-amber-400/10"
                       style={{
-                        boxShadow:
-                          '0 0 14px rgba(250, 204, 21, 0.75), inset 0 0 8px rgba(250, 204, 21, 0.35)',
+                        boxShadow: allowGlow
+                          ? '0 0 14px rgba(250, 204, 21, 0.75), inset 0 0 8px rgba(250, 204, 21, 0.35)'
+                          : 'none',
                       }}
                     />
                     {/* Corner Pixel Sparkles */}
@@ -255,7 +301,6 @@ export const SceneTransition: React.FC<SceneTransitionProps> = ({
                     <span className="pointer-events-none absolute -bottom-2 right-0 w-1 h-1 bg-amber-200" />
                   </>
                 )}
-
                 <img
                   src={emblem.iconUrl}
                   alt={emblem.name}
@@ -277,7 +322,9 @@ export const SceneTransition: React.FC<SceneTransitionProps> = ({
                 background: 'linear-gradient(180deg, #FEF9C3 0%, #FACC15 52%, #D97706 100%)',
                 WebkitBackgroundClip: 'text',
                 WebkitTextFillColor: 'transparent',
-                filter: 'drop-shadow(0 3px 0 #090C14) drop-shadow(0 0 12px rgba(250, 204, 21, 0.35))',
+                filter: allowGlow
+                  ? 'drop-shadow(0 3px 0 #090C14) drop-shadow(0 0 12px rgba(250, 204, 21, 0.35))'
+                  : 'drop-shadow(0 3px 0 #090C14)',
               }}
             >
               {config.title || 'LOADING...'}
@@ -300,7 +347,6 @@ export const SceneTransition: React.FC<SceneTransitionProps> = ({
               const isLead = idx === filledSegments - 1;
               const isTrailingEcho = !isLit && idx <= filledSegments + 2;
               const colors = getSegmentPalette(idx);
-
               return (
                 <div
                   key={idx}
@@ -310,9 +356,11 @@ export const SceneTransition: React.FC<SceneTransitionProps> = ({
                       ? {
                           background: `linear-gradient(180deg, ${colors.top} 0%, ${colors.base} 68%, #0F172A 100%)`,
                           border: '1px solid rgba(255, 255, 255, 0.25)',
-                          boxShadow: isLead
-                            ? `0 0 16px ${colors.glow}, inset 0 1px 0 rgba(255,255,255,0.75)`
-                            : `0 0 6px ${colors.glow}`,
+                          boxShadow: !allowGlow
+                            ? 'inset 0 1px 0 rgba(255,255,255,0.45)'
+                            : isLead
+                              ? `0 0 16px ${colors.glow}, inset 0 1px 0 rgba(255,255,255,0.75)`
+                              : `0 0 6px ${colors.glow}`,
                         }
                       : {
                           backgroundColor: '#0D1420',
@@ -337,12 +385,30 @@ export const SceneTransition: React.FC<SceneTransitionProps> = ({
         </div>
       </div>
 
-      {/* Bottom-left Stage Loading Footer (Matching Prototype Layout cleanly without fake telemetry) */}
+      {/* Bottom-left Stage Loading Footer */}
       <div className="pointer-events-none absolute bottom-6 sm:bottom-9 left-6 sm:left-10 flex items-center gap-2.5 text-[11px] font-mono tracking-[0.14em] text-slate-300/85 uppercase">
         <RefreshCw className="w-3.5 h-3.5 text-sky-300 animate-spin" />
         <span>STAGE LOADING...</span>
         <span className="text-amber-300/90 tabular-nums">{Math.round(progress * 100)}%</span>
       </div>
     </div>
+  );
+};
+
+export const SceneTransition: React.FC<SceneTransitionProps> = ({
+  config,
+  onMidpoint,
+  onComplete,
+}) => {
+  if (!config) return null;
+
+  if (config.variant === 'STAGE') {
+    return (
+      <StagePixelTransition config={config} onMidpoint={onMidpoint} onComplete={onComplete} />
+    );
+  }
+
+  return (
+    <HeiseiLoadingTransition config={config} onMidpoint={onMidpoint} onComplete={onComplete} />
   );
 };

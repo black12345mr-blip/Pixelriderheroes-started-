@@ -11,8 +11,17 @@ if (typeof window !== 'undefined') {
       Window['__pixelRiderDeferredInstallPrompt']
     >;
   });
-  if ('serviceWorker' in navigator) {
-    registerSW({ immediate: true });
+  try {
+    if ('serviceWorker' in navigator) {
+      registerSW({
+        immediate: true,
+        onRegisterError: () => {
+          // Ignore service worker registration errors in restricted iframes
+        },
+      });
+    }
+  } catch {
+    // Ignore restricted navigator.serviceWorker access
   }
 }
 
@@ -36,7 +45,11 @@ class AppErrorBoundary extends React.Component<{ children: React.ReactNode }, Er
             <p className="text-xs font-mono text-rose-300 break-words">{this.state.error.message}</p>
             <button
               onClick={() => {
-                window.localStorage.removeItem('pixel_rider_save_v0_2');
+                try {
+                  window.localStorage.removeItem('pixel_rider_save_v0_2');
+                } catch {
+                  // Ignore storage access errors
+                }
                 window.location.reload();
               }}
               className="px-4 py-2 bg-amber-500 text-[#090B10] font-bold text-xs cursor-pointer"
@@ -53,6 +66,10 @@ class AppErrorBoundary extends React.Component<{ children: React.ReactNode }, Er
 
 const rootEl = document.getElementById('root')!;
 rootEl.setAttribute('data-mounted', '1');
+const bootFallbackEl = document.getElementById('boot-fallback');
+if (bootFallbackEl) {
+  bootFallbackEl.style.display = 'none';
+}
 createRoot(rootEl).render(
   <AppErrorBoundary>
     <App />

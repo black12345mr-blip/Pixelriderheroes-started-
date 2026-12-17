@@ -8,6 +8,7 @@ import {
   OBTAINABLE_RELIC_SETS,
 } from '../data/relics';
 import { getRiderFormDef } from '../data/riderForms';
+import { getRecommendedGraphicsSettings, normalizeGraphicsSettings } from './graphicsSettings';
 import { sanitizeTeamMutualExclusion } from './mutekiUnlock';
 import { DEFAULT_SOUND_SETTINGS, normalizeSoundSettings } from './soundFx';
 import {
@@ -251,6 +252,7 @@ export function createInitialSaveState(): PlayerSaveState {
     lastIdleClaimAt: now - 1000 * 60 * 5,
     soundEnabled: true,
     soundSettings: { ...DEFAULT_SOUND_SETTINGS },
+    graphicsSettings: getRecommendedGraphicsSettings(),
     totalBattlesWon: 0,
     commanderExp: 0,
     infiniteFloor: 1,
@@ -387,11 +389,13 @@ export function normalizeSaveState(parsed: Partial<PlayerSaveState> | null | und
       parsed.soundSettings,
       parsed.soundEnabled ?? true
     );
+    const normalizedGraphics = normalizeGraphicsSettings(parsed.graphicsSettings);
     return {
       ...initial,
       ...parsed,
       soundEnabled: normalizedSound.masterEnabled && normalizedSound.masterVolume > 0,
       soundSettings: normalizedSound,
+      graphicsSettings: normalizedGraphics,
       heroes: mergedHeroes,
       inventory: Array.isArray(parsed.inventory)
         ? parsed.inventory.map((item) => {

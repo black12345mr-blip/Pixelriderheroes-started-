@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Cloud,
   HardDrive,
   Info,
   LogIn,
+  MonitorSmartphone,
   Play,
   ShieldCheck,
   SlidersHorizontal,
@@ -13,6 +14,7 @@ import {
 } from 'lucide-react';
 import zzzArcadeRoomBg from '../assets/images/zzz_arcade_room_bg_1797244674661.jpg';
 import { AuthSession } from '../services/authService';
+import { getCurrentGraphicsSettings, subscribeGraphicsSettings } from '../utils/graphicsSettings';
 import { soundFx } from '../utils/soundFx';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -23,6 +25,7 @@ interface TitleScreenProps {
   syncStatus: 'IDLE' | 'SYNCING' | 'SYNCED' | 'LOCAL_ONLY' | 'ERROR';
   onToggleSound: () => void;
   onOpenSoundSettings: () => void;
+  onOpenGraphicsSettings: () => void;
   onOpenAuthModal: () => void;
   onStartGame: () => void;
 }
@@ -36,10 +39,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   syncStatus,
   onToggleSound,
   onOpenSoundSettings,
+  onOpenGraphicsSettings,
   onOpenAuthModal,
   onStartGame,
 }) => {
-  const [parallax, setParallax] = useState({ x: 0, y: 0 });
+  const bgRef = useRef<HTMLDivElement | null>(null);
+  const cabinetRef = useRef<HTMLDivElement | null>(null);
+  const parallaxRafRef = useRef<number>(0);
+  const targetParallaxRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const [entering, setEntering] = useState(false);
   const [stickTilt, setStickTilt] = useState<'center' | 'left' | 'right'>('center');
   const [pressedBtn, setPressedBtn] = useState<number | null>(null);
@@ -47,11 +54,52 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
   const isAuthenticatedOrGuest = session.mode === 'FIREBASE' || session.mode === 'GUEST';
 
+  const applyParallaxTransforms = (x: number, y: number) => {
+    if (bgRef.current) {
+      bgRef.current.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+    }
+    if (cabinetRef.current) {
+      cabinetRef.current.style.transform = `translate3d(${x * -0.45}px, ${y * -0.35}px, 0)`;
+    }
+  };
+
+  useEffect(() => {
+    const unsubscribe = subscribeGraphicsSettings((next) => {
+      if (!next.parallax) {
+        targetParallaxRef.current = { x: 0, y: 0 };
+        applyParallaxTransforms(0, 0);
+      }
+    });
+    return () => {
+      unsubscribe();
+      if (parallaxRafRef.current) {
+        window.cancelAnimationFrame(parallaxRafRef.current);
+      }
+    };
+  }, []);
+
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch' || !getCurrentGraphicsSettings().parallax) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const nx = ((e.clientX - rect.left) / rect.width - 0.5) * 2;
     const ny = ((e.clientY - rect.top) / rect.height - 0.5) * 2;
-    setParallax({ x: nx * -10, y: ny * -6 });
+    targetParallaxRef.current = { x: nx * -10, y: ny * -6 };
+    if (!parallaxRafRef.current) {
+      parallaxRafRef.current = window.requestAnimationFrame(() => {
+        parallaxRafRef.current = 0;
+        const { x, y } = targetParallaxRef.current;
+        applyParallaxTransforms(x, y);
+      });
+    }
+  };
+
+  const handlePointerLeave = () => {
+    targetParallaxRef.current = { x: 0, y: 0 };
+    if (parallaxRafRef.current) {
+      window.cancelAnimationFrame(parallaxRafRef.current);
+      parallaxRafRef.current = 0;
+    }
+    applyParallaxTransforms(0, 0);
   };
 
   const triggerPlayFlow = () => {
@@ -86,13 +134,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   return (
     <div
       onPointerMove={handlePointerMove}
-      onPointerLeave={() => setParallax({ x: 0, y: 0 })}
+      onPointerLeave={handlePointerLeave}
       className="relative h-full w-full overflow-hidden bg-[#07080D] select-none"
     >
       {/* ZZZ Atmospheric Arcade Room Backdrop with Subtle Parallax */}
       <div
+        ref={bgRef}
         className="absolute inset-[-24px] pointer-events-none transition-transform duration-300 ease-out"
-        style={{ transform: `translate3d(${parallax.x}px, ${parallax.y}px, 0)` }}
+        style={{ transform: 'translate3d(0px, 0px, 0)' }}
       >
         <img
           src={zzzArcadeRoomBg}
@@ -177,9 +226,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       {/* Centerpiece: Upright Arcade Cabinet Displaying Current Cover Artwork */}
       <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-4 pb-16 pt-1 h-[calc(100%-52px)]">
         <div
+          ref={cabinetRef}
           className="relative flex flex-col items-center w-[335px] max-w-[44%] transition-transform duration-300 ease-out"
           style={{
-            transform: `translate3d(${parallax.x * -0.45}px, ${parallax.y * -0.35}px, 0)`,
+            transform: 'translate3d(0px, 0px, 0)',
           }}
         >
           {/* Ambient Backlight Glow Behind Arcade Cabinet */}
@@ -460,6 +510,19 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             ) : (
               <VolumeX className="w-4 h-4 text-slate-500" />
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              soundFx.tap();
+              onOpenGraphicsSettings();
+            }}
+            aria-label="ตั้งค่ากราฟิก"
+            title="ตั้งค่ากราฟิกและความลื่นไหล"
+            className="h-9 w-9 rounded-full bg-[#12151E]/85 hover:bg-[#1E2332] border border-white/15 text-slate-200 flex items-center justify-center backdrop-blur-md transition-colors cursor-pointer shadow-lg"
+          >
+            <MonitorSmartphone className="w-4 h-4 text-sky-300" />
           </button>
 
           <button

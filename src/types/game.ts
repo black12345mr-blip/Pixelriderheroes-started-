@@ -443,6 +443,20 @@ export interface SoundSettings {
   ultimateAudioMode?: UltimateAudioMode;
 }
 
+export type GraphicsQuality = 'LOW' | 'MEDIUM' | 'HIGH';
+export type TransitionMode = 'FULL' | 'FAST' | 'OFF';
+export type GraphicsFpsCap = 30 | 60;
+
+export interface GraphicsSettings {
+  quality: GraphicsQuality;
+  fpsCap: GraphicsFpsCap;
+  transitionMode: TransitionMode;
+  blurAndGlow: boolean;
+  screenShake: boolean;
+  battleVfx: boolean;
+  parallax: boolean;
+}
+
 export interface PlayerSaveState {
   playerName: string;
   gold: number;
@@ -475,6 +489,7 @@ export interface PlayerSaveState {
   lastIdleClaimAt: number;
   soundEnabled: boolean;
   soundSettings?: SoundSettings;
+  graphicsSettings?: GraphicsSettings;
   totalBattlesWon: number;
   commanderExp?: number;
   infiniteFloor: number;

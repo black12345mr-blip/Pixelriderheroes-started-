@@ -140,6 +140,7 @@ export const LandscapeGuard: React.FC<LandscapeGuardProps> = ({ children }) => {
           height: `${virtualH}px`,
           transform: `scale(${scale})`,
           transformOrigin: 'top left',
+          willChange: 'transform',
         }}
       >
         {children}

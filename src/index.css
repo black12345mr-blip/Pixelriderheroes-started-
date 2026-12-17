@@ -1341,3 +1341,37 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #EAB308;
 }
+
+/* ================= GRAPHICS & MOBILE PERFORMANCE SETTINGS ================= */
+html[data-gfx-blur="off"] [class*="backdrop-blur"] {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html[data-gfx-blur="off"] [class*="drop-shadow"] {
+  filter: none !important;
+}
+
+html[data-gfx-blur="off"] .blur-xl,
+html[data-gfx-blur="off"] .blur-2xl,
+html[data-gfx-blur="off"] .blur-3xl {
+  display: none !important;
+}
+
+html[data-gfx-quality="low"] .pixel-frame {
+  box-shadow: 0 2px 0 #090A0F !important;
+}
+
+html[data-gfx-quality="low"] .pixel-frame-gold {
+  box-shadow: 0 0 0 2px #090A0F !important;
+}
+
+html[data-gfx-shake="off"] .animate-arena-shake,
+html[data-gfx-shake="off"] .animate-hit-shake {
+  animation: none !important;
+}
+
+html[data-gfx-vfx="off"] .animate-arena-flash,
+html[data-gfx-vfx="off"] .animate-shockwave {
+  display: none !important;
+}
