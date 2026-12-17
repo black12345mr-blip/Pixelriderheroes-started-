@@ -1372,6 +1372,8 @@ html[data-gfx-shake="off"] .animate-hit-shake {
 }
 
 html[data-gfx-vfx="off"] .animate-arena-flash,
-html[data-gfx-vfx="off"] .animate-shockwave {
+html[data-gfx-vfx="off"] .animate-shockwave,
+html[data-gfx-vfx="off"] .battle-buff-vfx,
+html[data-gfx-vfx="off"] .battle-attack-vfx {
   display: none !important;
 }

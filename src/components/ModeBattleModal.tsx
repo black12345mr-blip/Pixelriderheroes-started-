@@ -18,7 +18,18 @@ import { resolveOooAttackAnim, resolveOooOnHitVfxKind } from './OooImpactVfx';
 import { hasCinematicUltimate, UltimateCutscene } from './UltimateCutscene';
 import { PixelExplosionEffect, UltimateTargetEnemy } from './CutsceneEffects';
 import { BattleBuffStrip, HeroBuffDetailModal, HeroBuffInspectorTarget } from './BuffIcon';
+import { UnitBuffVfxOverlay } from './PixelBuffVfx';
+import { ArenaAttackTravelVfx, UnitAttackPhaseVfx } from './PixelAttackVfx';
 import { BuffIconId, resolveRiderBuffProfile } from '../data/buffSystem';
+import { extractBuffBurstsFromPopups, resolveUnitVisualBuffs } from '../data/buffVfxSpec';
+import {
+  AttackVfxPalette,
+  AttackVfxType,
+  classifyAttackVfxType,
+  resolveImpactAttackVfxType,
+  resolveRiderAttackPalette,
+} from '../data/attackVfxSpec';
+import { getCurrentGraphicsSettings } from '../utils/graphicsSettings';
 import {
   applyShieldDamageAbsorption,
   buildUnitActiveBuffBadges,
@@ -177,10 +188,32 @@ export const ModeBattleModal: React.FC<{
   const [popups, setPopups] = useState<PopupMsg[]>([]);
   const [vfxList, setVfxList] = useState<VfxMsg[]>([]);
   const [beamFx, setBeamFx] = useState<ActiveBeam | null>(null);
+  const [arenaAttackFx, setArenaAttackFx] = useState<{
+    id: string;
+    kind: AttackVfxType;
+    palette: AttackVfxPalette;
+    direction: 'HERO_TO_ENEMY' | 'ENEMY_TO_HERO';
+  } | null>(null);
+  const [attackPhaseFx, setAttackPhaseFx] = useState<
+    Array<{
+      id: string;
+      unitUid: string;
+      kind: AttackVfxType;
+      palette: AttackVfxPalette;
+      mode: 'START' | 'IMPACT_END';
+      flipX?: boolean;
+    }>
+  >([]);
   const [arenaShake, setArenaShake] = useState(false);
   const [arenaFlash, setArenaFlash] = useState<'amber' | 'crimson' | 'violet' | null>(null);
   const [battleExplosions, setBattleExplosions] = useState<
-    { id: string; uid: string; variant: 'BASE' | 'MUTEKI' | 'ZEZTZ' }[]
+    {
+      id: string;
+      uid: string;
+      variant: 'BASE' | 'MUTEKI' | 'ZEZTZ';
+      accentPrimary?: string;
+      accentSecondary?: string;
+    }[]
   >([]);
   const [ultimateCutscene, setUltimateCutscene] = useState<{
     charDef: CharacterDefinition;
@@ -251,13 +284,56 @@ export const ModeBattleModal: React.FC<{
     }, 560);
   }, []);
 
-  const spawnBattleExplosion = useCallback((uid: string, variant: 'BASE' | 'MUTEKI' | 'ZEZTZ') => {
-    const id = `mexp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    setBattleExplosions((prev) => [...prev, { id, uid, variant }]);
-    window.setTimeout(() => {
-      setBattleExplosions((prev) => prev.filter((e) => e.id !== id));
-    }, 1150);
-  }, []);
+  const spawnBattleExplosion = useCallback(
+    (
+      uid: string,
+      variant: 'BASE' | 'MUTEKI' | 'ZEZTZ',
+      accentPrimary?: string,
+      accentSecondary?: string
+    ) => {
+      const id = `mexp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      setBattleExplosions((prev) => [...prev, { id, uid, variant, accentPrimary, accentSecondary }]);
+      window.setTimeout(() => {
+        setBattleExplosions((prev) => prev.filter((e) => e.id !== id));
+      }, 1150);
+    },
+    []
+  );
+
+  const spawnAttackPhase = useCallback(
+    (
+      unitUid: string,
+      kind: AttackVfxType,
+      palette: AttackVfxPalette,
+      mode: 'START' | 'IMPACT_END',
+      flipX = false
+    ) => {
+      if (!getCurrentGraphicsSettings().battleVfx) return;
+      const id = `matk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      setAttackPhaseFx((prev) => [...prev.slice(-14), { id, unitUid, kind, palette, mode, flipX }]);
+      const ttl =
+        mode === 'START'
+          ? Math.max(160, Math.round(250 / speedRef.current))
+          : Math.max(380, Math.round(580 / speedRef.current));
+      window.setTimeout(() => {
+        setAttackPhaseFx((prev) => prev.filter((e) => e.id !== id));
+      }, ttl);
+    },
+    []
+  );
+
+  const spawnArenaAttack = useCallback(
+    (kind: AttackVfxType, palette: AttackVfxPalette, direction: 'HERO_TO_ENEMY' | 'ENEMY_TO_HERO') => {
+      if (!getCurrentGraphicsSettings().battleVfx) return;
+      const id = `maatk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      setArenaAttackFx({ id, kind, palette, direction });
+      const ttl = Math.max(220, Math.round(330 / speedRef.current));
+      window.setTimeout(() => {
+        setArenaAttackFx((prev) => (prev?.id === id ? null : prev));
+      }, ttl);
+    },
+    []
+  );
 
   const triggerArenaImpact = useCallback(
     (opts: {
@@ -408,6 +484,8 @@ export const ModeBattleModal: React.FC<{
     setActiveUid(null);
     setWaitingHeroUid(null);
     setUltimateCutscene(null);
+    setArenaAttackFx(null);
+    setAttackPhaseFx([]);
     if (res === 'VICTORY') {
       soundFx.victory();
       unitsRef.current = unitsRef.current.map((u) => (u.side === 'HERO' && u.hp > 0 ? { ...u, anim: 'VICTORY' } : u));
@@ -643,6 +721,14 @@ export const ModeBattleModal: React.FC<{
           ? (oooHitCountRef.current[actor.uid] = (oooHitCountRef.current[actor.uid] || 0) + 1)
           : 0;
 
+      const attackPalette = resolveRiderAttackPalette(char, actor.formMode || 'BASE');
+      const attackVfxType = classifyAttackVfxType({
+        actionType: resolvedAction,
+        skill,
+        skillName: displaySkillName,
+        charDef: char,
+      });
+
       // Multi-phase Pose Choreography
       if (resolvedAction === 'BASIC') {
         soundFx.attack();
@@ -651,20 +737,27 @@ export const ModeBattleModal: React.FC<{
             ? resolveOooAttackAnim({ action: 'BASIC', hitCount: oooHitIdx, formMode: actor.formMode })
             : 'ATTACK';
         setUnitAnim(actor.uid, 'DASH', Math.round(280 / spdScale));
+        if (isOffensiveSkill) {
+          spawnAttackPhase(actor.uid, attackVfxType, attackPalette, 'START');
+        }
         window.setTimeout(() => {
           if (outcomeRef.current !== 'FIGHTING') return;
           setUnitAnim(actor.uid, basicPose, Math.round(520 / spdScale));
+          if (isOffensiveSkill) {
+            spawnArenaAttack(attackVfxType, attackPalette, 'HERO_TO_ENEMY');
+          }
         }, Math.round(120 / spdScale));
       } else if (resolvedAction === 'ACTIVE') {
         soundFx.skill();
         if (isOffensiveSkill) {
           setUnitAnim(actor.uid, 'DASH', Math.round(280 / spdScale));
+          spawnAttackPhase(actor.uid, attackVfxType, attackPalette, 'START');
           window.setTimeout(() => {
             if (outcomeRef.current !== 'FIGHTING') return;
             setUnitAnim(actor.uid, 'SLASH', Math.round(520 / spdScale));
+            spawnArenaAttack(attackVfxType, attackPalette, 'HERO_TO_ENEMY');
             triggerArenaImpact({
               shake: skill.target === 'ALL_ENEMIES' && skill.multiplier > 0,
-              beam: { direction: 'HERO_TO_ENEMY', tone: getElementBeamTone(char.element) },
             });
           }, Math.round(120 / spdScale));
         } else {
@@ -676,13 +769,14 @@ export const ModeBattleModal: React.FC<{
         }
         setUnitAnim(actor.uid, 'SKILL', Math.round(380 / spdScale));
         if (isOffensiveSkill) {
+          spawnAttackPhase(actor.uid, attackVfxType, attackPalette, 'START');
           window.setTimeout(() => {
             if (outcomeRef.current !== 'FIGHTING') return;
             setUnitAnim(actor.uid, 'FINISHER', Math.round(640 / spdScale));
+            spawnArenaAttack(attackVfxType, attackPalette, 'HERO_TO_ENEMY');
             triggerArenaImpact({
               shake: true,
               flash: 'amber',
-              beam: { direction: 'HERO_TO_ENEMY', tone: getElementBeamTone(char.element) },
             });
           }, Math.round(200 / spdScale));
         } else {
@@ -783,7 +877,7 @@ export const ModeBattleModal: React.FC<{
               if (tIdx === -1) return;
               const deb = applyHitDebuffsToTarget(nextUnits[tIdx], skill, MODE_UNIT_ADAPTER);
               nextUnits[tIdx] = deb.next;
-              spawnVfx(t.uid, heroVfx);
+              spawnAttackPhase(t.uid, 'DEBUFF_SUPPORT_ATTACK', attackPalette, 'IMPACT_END');
               if (deb.tags.length > 0) spawnPopup(t.uid, deb.tags.join(' '), 'damage');
             });
             pushLog(`✦ ${actor.name} ใช้ ${displaySkillName}`);
@@ -838,19 +932,15 @@ export const ModeBattleModal: React.FC<{
                 MODE_UNIT_ADAPTER
               );
               nextUnits[tIdx] = deb.next;
-              const resolvedVfx: VfxKind =
-                char.id === 'PR-005'
-                  ? resolveOooOnHitVfxKind({
-                      action: resolvedAction === 'ULTIMATE' ? 'ULTIMATE' : resolvedAction === 'ACTIVE' ? 'ACTIVE' : 'BASIC',
-                      formMode: actor.formMode,
-                      isCrit,
-                      isWeak: elMult > 1,
-                      hitIndex: oooHitIdx,
-                      targetIndex: targetOrder,
-                    })
-                  : isCrit
-                    ? 'CRIT_BURST'
-                    : heroVfx;
+              const isKill = nextUnits[tIdx].hp <= 0;
+              const isOverkill = isKill && (combined - t.hp) / Math.max(1, t.maxHp) >= 0.25;
+              const isLastEnemy = isKill && nextUnits.filter((u) => u.side === 'ENEMY' && u.hp > 0).length === 0;
+              const impactType = resolveImpactAttackVfxType(attackVfxType, {
+                isCrit,
+                isKill,
+                isOverkill,
+                isLastEnemy,
+              });
               setUnitAnim(t.uid, 'DAMAGE', Math.round(380 / spdScale));
               const hitsTag = skill.hits && skill.hits > 1 ? ` x${skill.hits}` : '';
               const debTag = deb.tags.length > 0 ? ` ${deb.tags[0]}` : '';
@@ -862,7 +952,20 @@ export const ModeBattleModal: React.FC<{
               if (followUpDmg > 0) {
                 window.setTimeout(() => spawnPopup(t.uid, `VICE -${followUpDmg}`, 'damage'), 140);
               }
-              spawnVfx(t.uid, resolvedVfx);
+              spawnAttackPhase(t.uid, impactType, attackPalette, 'IMPACT_END');
+              if (char.id === 'PR-005') {
+                spawnVfx(
+                  t.uid,
+                  resolveOooOnHitVfxKind({
+                    action: resolvedAction === 'ULTIMATE' ? 'ULTIMATE' : resolvedAction === 'ACTIVE' ? 'ACTIVE' : 'BASIC',
+                    formMode: actor.formMode,
+                    isCrit,
+                    isWeak: elMult > 1,
+                    hitIndex: oooHitIdx,
+                    targetIndex: targetOrder,
+                  })
+                );
+              }
             });
             if (anyCrit && resolvedAction === 'BASIC') {
               triggerArenaImpact({ shake: true });
@@ -987,16 +1090,18 @@ export const ModeBattleModal: React.FC<{
             if (outcomeRef.current !== 'FIGHTING') return;
             const s = speedRef.current;
             setUnitAnim(actor.uid, 'FINISHER', Math.round(560 / s));
-            targetUids.forEach((uid) => spawnBattleExplosion(uid, explosionVariant));
+            targetUids.forEach((uid) =>
+              spawnBattleExplosion(uid, explosionVariant, attackPalette.primary, attackPalette.secondary)
+            );
+            if (isOffensiveSkill) {
+              spawnArenaAttack(attackVfxType, attackPalette, 'HERO_TO_ENEMY');
+            }
             if (allowUltAudio && !hasExternalExplosionTail) {
               soundFx.explosion();
             }
             triggerArenaImpact({
               shake: true,
               flash: 'amber',
-              beam: isOffensiveSkill
-                ? { direction: 'HERO_TO_ENEMY', tone: getElementBeamTone(char.element) }
-                : undefined,
             });
             resolveImpactAndAdvance(Math.round(130 / s), Math.round(740 / s));
           },
@@ -1008,7 +1113,7 @@ export const ModeBattleModal: React.FC<{
         );
       }
     },
-    [save.heroes, blessingTotals, finishBattle, pushLog, setUnitAnim, spawnBattleExplosion, spawnPopup, spawnVfx, triggerArenaImpact]
+    [save.heroes, blessingTotals, finishBattle, pushLog, setUnitAnim, spawnArenaAttack, spawnAttackPhase, spawnBattleExplosion, spawnPopup, spawnVfx, triggerArenaImpact]
   );
 
   const executeEnemyAction = useCallback(
@@ -1068,14 +1173,25 @@ export const ModeBattleModal: React.FC<{
       const nextUnits = all.map((u, i) => (i === idx ? { ...actor } : { ...u }));
       nextUnits[idx].anim = useSpecial ? 'SKILL' : 'ATTACK';
 
+      const enemyAtkPalette = resolveRiderAttackPalette(
+        actor.charDef,
+        actor.formMode || 'BASE',
+        actor.enemyDef?.element
+      );
+      const enemyAtkType: AttackVfxType = useSpecial
+        ? isAoe
+          ? 'AREA_ATTACK'
+          : actor.enemyDef?.isBoss
+            ? 'SPECIAL_ATTACK'
+            : 'SKILL_ATTACK'
+        : 'NORMAL_ATTACK';
+
+      spawnAttackPhase(actor.uid, enemyAtkType, enemyAtkPalette, 'START', true);
       if (useSpecial) {
+        spawnArenaAttack(enemyAtkType, enemyAtkPalette, 'ENEMY_TO_HERO');
         triggerArenaImpact({
           shake: Boolean(actor.enemyDef?.isBoss),
           flash: actor.enemyDef?.isBoss ? 'crimson' : undefined,
-          beam: {
-            direction: 'ENEMY_TO_HERO',
-            tone: actor.enemyDef?.isBoss ? 'crimson' : getElementBeamTone(actor.enemyDef?.element || actor.charDef?.element),
-          },
         });
       }
 
@@ -1166,12 +1282,7 @@ export const ModeBattleModal: React.FC<{
             shieldRes.absorbed > 0 ? `-${shieldRes.remainingDmg} (SHLD-${shieldRes.absorbed})` : `-${shieldRes.remainingDmg}`,
             'damage'
           );
-          spawnVfx(
-            t.uid,
-            useSpecial
-              ? getElementVfxKind(actor.enemyDef?.element || actor.charDef?.element, Boolean(actor.enemyDef?.isBoss))
-              : 'SLASH'
-          );
+          spawnAttackPhase(t.uid, enemyAtkType, enemyAtkPalette, 'IMPACT_END', true);
         }
 
         // Reflect Barrier (Mao Prism Barrier)
@@ -1202,7 +1313,11 @@ export const ModeBattleModal: React.FC<{
           heroDmgRef.current[t.uid] = (heroDmgRef.current[t.uid] || 0) + counterDmg;
           setDamageDealt(damageRef.current);
           spawnPopup(actor.uid, `COUNTER -${counterDmg}`, 'crit');
-          spawnVfx(actor.uid, t.charDef?.id === 'PR-005' ? 'OOO_TORA_CLAW' : 'SLASH');
+          const counterPal = resolveRiderAttackPalette(t.charDef, t.formMode || 'BASE');
+          spawnAttackPhase(actor.uid, 'CRITICAL_HIT', counterPal, 'IMPACT_END');
+          if (t.charDef?.id === 'PR-005') {
+            spawnVfx(actor.uid, 'OOO_TORA_CLAW');
+          }
         }
       });
 
@@ -1503,6 +1618,14 @@ export const ModeBattleModal: React.FC<{
         {/* Combat Floor */}
         <div className="relative z-10 flex-1 min-h-0 flex items-end justify-between px-4 sm:px-8 pt-2 pb-12 sm:pb-14">
           {beamFx && <ArenaBeamFx key={beamFx.id} direction={beamFx.direction} tone={beamFx.tone} />}
+          {arenaAttackFx && (
+            <ArenaAttackTravelVfx
+              key={arenaAttackFx.id}
+              kind={arenaAttackFx.kind}
+              palette={arenaAttackFx.palette}
+              direction={arenaAttackFx.direction}
+            />
+          )}
           {/* Left: Player Squad */}
           <div className="w-1/2 flex flex-row items-end justify-center gap-2 sm:gap-4">
             {heroesList.map((hero) => {
@@ -1510,6 +1633,8 @@ export const ModeBattleModal: React.FC<{
               const isAct = hero.uid === activeUid;
               const uPop = popups.filter((p) => p.uid === hero.uid);
               const uVfx = vfxList.filter((v) => v.uid === hero.uid);
+              const visualBuffs = resolveUnitVisualBuffs(hero);
+              const buffBursts = extractBuffBurstsFromPopups(uPop, hero.charDef);
               const motion =
                 hero.anim === 'RUN' || hero.anim === 'DASH'
                   ? 'animate-hero-dash z-20'
@@ -1550,6 +1675,17 @@ export const ModeBattleModal: React.FC<{
                       <PixelImpactVfx kind={v.kind} />
                     </div>
                   ))}
+                  {attackPhaseFx
+                    .filter((fx) => fx.unitUid === hero.uid)
+                    .map((fx) => (
+                      <UnitAttackPhaseVfx
+                        key={fx.id}
+                        kind={fx.kind}
+                        palette={fx.palette}
+                        mode={fx.mode}
+                        flipX={fx.flipX}
+                      />
+                    ))}
 
                   <div className="w-16 sm:w-20 bg-[#090A0F] border border-black p-0.5 mb-0.5 space-y-0.5">
                     <div className="h-1.5 bg-[#2A1920]">
@@ -1578,16 +1714,24 @@ export const ModeBattleModal: React.FC<{
                         ▼ ACT
                       </div>
                     )}
-                    <span className="battle-sprite-unit inline-flex">
-                      <PixelSprite
-                        character={hero.charDef}
-                        mode="BATTLE"
-                        anim={hero.anim}
-                        size={88}
-                        formMode={hero.formMode || 'BASE'}
-                        customImageUrl={hero.customImageUrl}
-                      />
-                    </span>
+                    <UnitBuffVfxOverlay
+                      activeIds={visualBuffs.activeIds}
+                      auraId={visualBuffs.auraId}
+                      passiveId={visualBuffs.passiveId}
+                      burstEvents={buffBursts}
+                      alive={hero.hp > 0}
+                    >
+                      <span className="battle-sprite-unit inline-flex">
+                        <PixelSprite
+                          character={hero.charDef}
+                          mode="BATTLE"
+                          anim={hero.anim}
+                          size={88}
+                          formMode={hero.formMode || 'BASE'}
+                          customImageUrl={hero.customImageUrl}
+                        />
+                      </span>
+                    </UnitBuffVfxOverlay>
                   </div>
                 </div>
               );
@@ -1601,6 +1745,8 @@ export const ModeBattleModal: React.FC<{
               const isAct = en.uid === activeUid;
               const uPop = popups.filter((p) => p.uid === en.uid);
               const uVfx = vfxList.filter((v) => v.uid === en.uid);
+              const enVisualBuffs = resolveUnitVisualBuffs(en);
+              const enBuffBursts = extractBuffBurstsFromPopups(uPop, en.charDef);
               const motion =
                 en.anim === 'ATTACK' || en.anim === 'SLASH' || en.anim === 'SKILL' || en.anim === 'FINISHER'
                   ? 'animate-enemy-attack z-20'
@@ -1629,6 +1775,18 @@ export const ModeBattleModal: React.FC<{
                       <PixelImpactVfx kind={v.kind} />
                     </div>
                   ))}
+                  {attackPhaseFx
+                    .filter((fx) => fx.unitUid === en.uid)
+                    .map((fx) => (
+                      <UnitAttackPhaseVfx
+                        key={fx.id}
+                        kind={fx.kind}
+                        palette={fx.palette}
+                        mode={fx.mode}
+                        flipX={fx.flipX}
+                        sizeClassName={en.enemyDef?.isBoss ? 'w-[195%] h-[195%]' : 'w-[185%] h-[185%]'}
+                      />
+                    ))}
                   {unitExplosions.map((exp) => (
                     <div key={exp.id} className="absolute inset-0 flex items-center justify-center z-40 pointer-events-none">
                       <PixelExplosionEffect
@@ -1637,18 +1795,20 @@ export const ModeBattleModal: React.FC<{
                         isMuteki={exp.variant === 'MUTEKI'}
                         isZeztz={exp.variant === 'ZEZTZ'}
                         accentPrimary={
-                          exp.variant === 'ZEZTZ'
+                          exp.accentPrimary ||
+                          (exp.variant === 'ZEZTZ'
                             ? '#EF4444'
                             : exp.variant === 'MUTEKI'
                               ? '#FACC15'
-                              : '#EC4899'
+                              : '#EC4899')
                         }
                         accentSecondary={
-                          exp.variant === 'ZEZTZ'
+                          exp.accentSecondary ||
+                          (exp.variant === 'ZEZTZ'
                             ? '#2DD4BF'
                             : exp.variant === 'MUTEKI'
                               ? '#EC4899'
-                              : '#22D3EE'
+                              : '#22D3EE')
                         }
                       />
                     </div>
@@ -1674,17 +1834,34 @@ export const ModeBattleModal: React.FC<{
                         </div>
                       )}
                       {en.isRivalRider && en.charDef ? (
-                        <span className="battle-sprite-unit inline-flex">
-                          <PixelSprite character={en.charDef} mode="BATTLE" anim={en.anim} size={88} flipX />
-                        </span>
+                        <UnitBuffVfxOverlay
+                          activeIds={enVisualBuffs.activeIds}
+                          auraId={enVisualBuffs.auraId}
+                          passiveId={null}
+                          burstEvents={enBuffBursts}
+                          alive={en.hp > 0}
+                        >
+                          <span className="battle-sprite-unit inline-flex">
+                            <PixelSprite character={en.charDef} mode="BATTLE" anim={en.anim} size={88} flipX />
+                          </span>
+                        </UnitBuffVfxOverlay>
                       ) : (
-                        <span className={en.enemyDef?.isBoss ? 'battle-sprite-boss inline-flex' : 'battle-sprite-unit inline-flex'}>
-                          <PixelSprite
-                            enemy={en.enemyDef}
-                            anim={en.anim}
-                            size={en.enemyDef?.isBoss ? 114 : 88}
-                          />
-                        </span>
+                        <UnitBuffVfxOverlay
+                          activeIds={enVisualBuffs.activeIds}
+                          auraId={null}
+                          passiveId={null}
+                          burstEvents={enBuffBursts}
+                          alive={en.hp > 0}
+                          scaleClassName={en.enemyDef?.isBoss ? 'w-[148%] h-[148%]' : 'w-[154%] h-[154%]'}
+                        >
+                          <span className={en.enemyDef?.isBoss ? 'battle-sprite-boss inline-flex' : 'battle-sprite-unit inline-flex'}>
+                            <PixelSprite
+                              enemy={en.enemyDef}
+                              anim={en.anim}
+                              size={en.enemyDef?.isBoss ? 114 : 88}
+                            />
+                          </span>
+                        </UnitBuffVfxOverlay>
                       )}
                     </div>
                   </div>

@@ -37,6 +37,7 @@ import { PixelSprite } from './PixelSprite';
 import { RelicIcon } from './RelicIcon';
 import { hasCinematicUltimate, UltimateCutscene } from './UltimateCutscene';
 import { BuffCodexPanel } from './BuffCodexPanel';
+import { AttackVfxCodexPanel } from './AttackVfxCodexPanel';
 import { BuffIcon } from './BuffIcon';
 import { BUFF_CATEGORY_MAP, BUFF_MAP, resolveRiderBuffProfile } from '../data/buffSystem';
 import { getActiveSkillApCost, getBasicSkillApGain } from '../utils/combatBuffEngine';
@@ -45,7 +46,7 @@ interface CodexViewProps {
   save: PlayerSaveState;
 }
 
-type CodexSection = 'RIDERS' | 'BOSSES' | 'MONSTERS' | 'RELICS' | 'BUFFS';
+type CodexSection = 'RIDERS' | 'BOSSES' | 'MONSTERS' | 'RELICS' | 'BUFFS' | 'ATTACK_VFX';
 
 export const CodexView: React.FC<CodexViewProps> = ({ save }) => {
   const [section, setSection] = useState<CodexSection>('RIDERS');
@@ -209,6 +210,7 @@ export const CodexView: React.FC<CodexViewProps> = ({ save }) => {
               { id: 'MONSTERS' as const, label: `MONSTERS (${monsterList.length})`, icon: Skull },
               { id: 'RELICS' as const, label: `RELICS (${RELIC_SETS.length})`, icon: Gem },
               { id: 'BUFFS' as const, label: 'BUFFS (6x5)', icon: Sparkles },
+              { id: 'ATTACK_VFX' as const, label: 'ATTACK VFX (11)', icon: Swords },
             ] as const
           ).map((t) => {
             const Icon = t.icon;
@@ -983,6 +985,9 @@ export const CodexView: React.FC<CodexViewProps> = ({ save }) => {
 
       {/* ==================== TAB 5: 6-CATEGORY BUFF SYSTEM ==================== */}
       {section === 'BUFFS' && <BuffCodexPanel searchQuery={search} />}
+
+      {/* ==================== TAB 6: 11-TYPE ATTACK VFX STUDIO ==================== */}
+      {section === 'ATTACK_VFX' && <AttackVfxCodexPanel searchQuery={search} />}
       {previewUltimate && activeRider && (
         <UltimateCutscene
           character={activeRider}

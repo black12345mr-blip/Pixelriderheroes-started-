@@ -38,8 +38,19 @@ import { BattleResultSummary, SquadBattleReport, StageResultsScreen } from './St
 import { hasCinematicUltimate, UltimateCutscene } from './UltimateCutscene';
 import { PixelExplosionEffect, UltimateTargetEnemy } from './CutsceneEffects';
 import { BattleBuffStrip, HeroBuffDetailModal, HeroBuffInspectorTarget } from './BuffIcon';
+import { UnitBuffVfxOverlay } from './PixelBuffVfx';
+import { ArenaAttackTravelVfx, UnitAttackPhaseVfx } from './PixelAttackVfx';
 import { getRookieRoadmap } from './StarterGuideModal';
 import { BuffIconId, resolveRiderBuffProfile } from '../data/buffSystem';
+import { extractBuffBurstsFromPopups, resolveUnitVisualBuffs } from '../data/buffVfxSpec';
+import {
+  AttackVfxPalette,
+  AttackVfxType,
+  classifyAttackVfxType,
+  resolveImpactAttackVfxType,
+  resolveRiderAttackPalette,
+} from '../data/attackVfxSpec';
+import { getCurrentGraphicsSettings } from '../utils/graphicsSettings';
 import {
   applyShieldDamageAbsorption,
   buildUnitActiveBuffBadges,
@@ -214,11 +225,33 @@ export const BattleView: React.FC<BattleViewProps> = ({
   const [popups, setPopups] = useState<FloatingPopup[]>([]);
   const [vfxList, setVfxList] = useState<ActiveVfx[]>([]);
   const [beamFx, setBeamFx] = useState<ActiveBeam | null>(null);
+  const [arenaAttackFx, setArenaAttackFx] = useState<{
+    id: string;
+    kind: AttackVfxType;
+    palette: AttackVfxPalette;
+    direction: 'HERO_TO_ENEMY' | 'ENEMY_TO_HERO';
+  } | null>(null);
+  const [attackPhaseFx, setAttackPhaseFx] = useState<
+    Array<{
+      id: string;
+      unitUid: string;
+      kind: AttackVfxType;
+      palette: AttackVfxPalette;
+      mode: 'START' | 'IMPACT_END';
+      flipX?: boolean;
+    }>
+  >([]);
   const [arenaShake, setArenaShake] = useState(false);
   const [arenaFlash, setArenaFlash] = useState<'amber' | 'crimson' | 'violet' | null>(null);
   const [cutIn, setCutIn] = useState<SkillCutIn | null>(null);
   const [battleExplosions, setBattleExplosions] = useState<
-    { id: string; unitUid: string; variant: 'BASE' | 'MUTEKI' | 'ZEZTZ' }[]
+    {
+      id: string;
+      unitUid: string;
+      variant: 'BASE' | 'MUTEKI' | 'ZEZTZ';
+      accentPrimary?: string;
+      accentSecondary?: string;
+    }[]
   >([]);
   const [ultimateCutscene, setUltimateCutscene] = useState<{
     charDef: CharacterDefinition;
@@ -297,13 +330,56 @@ export const BattleView: React.FC<BattleViewProps> = ({
     }, 560);
   }, []);
 
-  const spawnBattleExplosion = useCallback((unitUid: string, variant: 'BASE' | 'MUTEKI' | 'ZEZTZ') => {
-    const id = `bexp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    setBattleExplosions((prev) => [...prev, { id, unitUid, variant }]);
-    window.setTimeout(() => {
-      setBattleExplosions((prev) => prev.filter((e) => e.id !== id));
-    }, 1150);
-  }, []);
+  const spawnBattleExplosion = useCallback(
+    (
+      unitUid: string,
+      variant: 'BASE' | 'MUTEKI' | 'ZEZTZ',
+      accentPrimary?: string,
+      accentSecondary?: string
+    ) => {
+      const id = `bexp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      setBattleExplosions((prev) => [...prev, { id, unitUid, variant, accentPrimary, accentSecondary }]);
+      window.setTimeout(() => {
+        setBattleExplosions((prev) => prev.filter((e) => e.id !== id));
+      }, 1150);
+    },
+    []
+  );
+
+  const spawnAttackPhase = useCallback(
+    (
+      unitUid: string,
+      kind: AttackVfxType,
+      palette: AttackVfxPalette,
+      mode: 'START' | 'IMPACT_END',
+      flipX = false
+    ) => {
+      if (!getCurrentGraphicsSettings().battleVfx) return;
+      const id = `atk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      setAttackPhaseFx((prev) => [...prev.slice(-14), { id, unitUid, kind, palette, mode, flipX }]);
+      const ttl =
+        mode === 'START'
+          ? Math.max(160, Math.round(250 / speedRef.current))
+          : Math.max(380, Math.round(580 / speedRef.current));
+      window.setTimeout(() => {
+        setAttackPhaseFx((prev) => prev.filter((e) => e.id !== id));
+      }, ttl);
+    },
+    []
+  );
+
+  const spawnArenaAttack = useCallback(
+    (kind: AttackVfxType, palette: AttackVfxPalette, direction: 'HERO_TO_ENEMY' | 'ENEMY_TO_HERO') => {
+      if (!getCurrentGraphicsSettings().battleVfx) return;
+      const id = `aatk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      setArenaAttackFx({ id, kind, palette, direction });
+      const ttl = Math.max(220, Math.round(330 / speedRef.current));
+      window.setTimeout(() => {
+        setArenaAttackFx((prev) => (prev?.id === id ? null : prev));
+      }, ttl);
+    },
+    []
+  );
 
   const triggerArenaImpact = useCallback(
     (opts: {
@@ -799,6 +875,14 @@ export const BattleView: React.FC<BattleViewProps> = ({
           ? (oooHitCountRef.current[actor.uid] = (oooHitCountRef.current[actor.uid] || 0) + 1)
           : 0;
 
+      const attackPalette = resolveRiderAttackPalette(charDef, actor.formMode || 'BASE');
+      const attackVfxType = classifyAttackVfxType({
+        actionType,
+        skill,
+        skillName: displaySkillName,
+        charDef,
+      });
+
       if (actionType === 'BASIC') {
         updateTeamAp(teamApRef.current + getBasicSkillApGain(skill));
         const basicPose =
@@ -807,18 +891,26 @@ export const BattleView: React.FC<BattleViewProps> = ({
             : 'ATTACK';
         // Phase 1: Sprint/Dash approach -> Phase 2: Punch / Tora Claw / Medajalibur combo
         setUnitAnim(actor.uid, 'DASH', Math.round(320 / spdScale));
+        if (isOffensiveSkill) {
+          spawnAttackPhase(actor.uid, attackVfxType, attackPalette, 'START');
+        }
         soundFx.attack();
         window.setTimeout(() => {
           if (battleStateRef.current !== 'FIGHTING') return;
           setUnitAnim(actor.uid, basicPose, Math.round(540 / spdScale));
+          if (isOffensiveSkill) {
+            spawnArenaAttack(attackVfxType, attackPalette, 'HERO_TO_ENEMY');
+          }
         }, Math.round(130 / spdScale));
       } else if (actionType === 'ACTIVE') {
         updateTeamAp(teamApRef.current - activeApCost);
         if (isOffensiveSkill) {
           setUnitAnim(actor.uid, 'DASH', Math.round(320 / spdScale));
+          spawnAttackPhase(actor.uid, attackVfxType, attackPalette, 'START');
           window.setTimeout(() => {
             if (battleStateRef.current !== 'FIGHTING') return;
             setUnitAnim(actor.uid, 'SLASH', Math.round(560 / spdScale));
+            spawnArenaAttack(attackVfxType, attackPalette, 'HERO_TO_ENEMY');
           }, Math.round(140 / spdScale));
         } else {
           setUnitAnim(actor.uid, 'SKILL', Math.round(620 / spdScale));
@@ -826,9 +918,6 @@ export const BattleView: React.FC<BattleViewProps> = ({
         soundFx.skill();
         triggerArenaImpact({
           shake: skill.target === 'ALL_ENEMIES' && skill.multiplier > 0,
-          beam: isOffensiveSkill
-            ? { direction: 'HERO_TO_ENEMY', tone: getElementBeamTone(charDef.element) }
-            : undefined,
         });
         const tag =
           skill.target === 'ALL_ENEMIES'
@@ -847,6 +936,9 @@ export const BattleView: React.FC<BattleViewProps> = ({
       } else if (!isCinematicUlt) {
         // Ultimate: Phase 1 Rider Kick Prep crouch -> Phase 2 Airborne Flying Rider Kick Finisher!
         setUnitAnim(actor.uid, 'SKILL', Math.round(420 / spdScale));
+        if (isOffensiveSkill) {
+          spawnAttackPhase(actor.uid, attackVfxType, attackPalette, 'START');
+        }
         if (allowUltAudio) {
           soundFx.ultimate();
         }
@@ -854,10 +946,10 @@ export const BattleView: React.FC<BattleViewProps> = ({
           window.setTimeout(() => {
             if (battleStateRef.current !== 'FIGHTING') return;
             setUnitAnim(actor.uid, 'FINISHER', Math.round(700 / spdScale));
+            spawnArenaAttack(attackVfxType, attackPalette, 'HERO_TO_ENEMY');
             triggerArenaImpact({
               shake: true,
               flash: 'amber',
-              beam: { direction: 'HERO_TO_ENEMY', tone: getElementBeamTone(charDef.element) },
             });
           }, Math.round(230 / spdScale));
         } else {
@@ -1041,7 +1133,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
               if (totalMult <= 0) {
                 const deb = applyHitDebuffsToTarget(target, skill, BATTLE_UNIT_ADAPTER);
                 latest[i] = deb.next;
-                spawnVfx(target.uid, vfxKind);
+                spawnAttackPhase(target.uid, 'DEBUFF_SUPPORT_ATTACK', attackPalette, 'IMPACT_END');
                 if (deb.tags.length > 0) spawnPopup(target.uid, deb.tags.join(' '), 'damage');
                 return;
               }
@@ -1077,20 +1169,29 @@ export const BattleView: React.FC<BattleViewProps> = ({
               );
               latest[i] = deb.next;
               actionTotalDmg += mitigated;
-              const resolvedVfx: VfxKind =
-                charDef.id === 'PR-005'
-                  ? resolveOooOnHitVfxKind({
-                      action: actionType === 'ULTIMATE' ? 'ULTIMATE' : 'ACTIVE',
-                      formMode: actor.formMode,
-                      isCrit,
-                      isWeak: elMult > 1,
-                      hitIndex: oooHitIdx,
-                      targetIndex: enemyHitOrder,
-                    })
-                  : isCrit
-                    ? 'CRIT_BURST'
-                    : vfxKind;
-              spawnVfx(target.uid, resolvedVfx);
+              const isKill = latest[i].hp <= 0;
+              const isOverkill = isKill && (mitigated - target.hp) / Math.max(1, target.maxHp) >= 0.25;
+              const isLastEnemy = isKill && latest.filter((u) => u.side === 'ENEMY' && u.hp > 0).length === 0;
+              const impactType = resolveImpactAttackVfxType(attackVfxType, {
+                isCrit,
+                isKill,
+                isOverkill,
+                isLastEnemy,
+              });
+              spawnAttackPhase(target.uid, impactType, attackPalette, 'IMPACT_END');
+              if (charDef.id === 'PR-005') {
+                spawnVfx(
+                  target.uid,
+                  resolveOooOnHitVfxKind({
+                    action: actionType === 'ULTIMATE' ? 'ULTIMATE' : 'ACTIVE',
+                    formMode: actor.formMode,
+                    isCrit,
+                    isWeak: elMult > 1,
+                    hitIndex: oooHitIdx,
+                    targetIndex: enemyHitOrder,
+                  })
+                );
+              }
               const suffix = deb.tags.length > 0 ? ` ${deb.tags[0]}` : '';
               spawnPopup(
                 target.uid,
@@ -1121,7 +1222,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
                 const deb = applyHitDebuffsToTarget(curTarget, skill, BATTLE_UNIT_ADAPTER);
                 latest[tIdx] = deb.next;
                 soundFx.buff('sfx');
-                spawnVfx(target.uid, vfxKind);
+                spawnAttackPhase(target.uid, 'DEBUFF_SUPPORT_ATTACK', attackPalette, 'IMPACT_END');
                 if (deb.tags.length > 0) spawnPopup(target.uid, deb.tags.join(' '), 'damage');
                 pushLog(`${actor.name} ใช้ ${displaySkillName} ใส่ ${target.name}${deb.tags.length > 0 ? ` (${deb.tags.join(', ')})` : ''}`);
               } else {
@@ -1171,20 +1272,29 @@ export const BattleView: React.FC<BattleViewProps> = ({
                   triggerArenaImpact({ shake: true, flash: actionType === 'ULTIMATE' ? 'amber' : undefined });
                 }
                 soundFx.hit();
-                const resolvedVfx: VfxKind =
-                  charDef.id === 'PR-005'
-                    ? resolveOooOnHitVfxKind({
-                        action: actionType === 'ULTIMATE' ? 'ULTIMATE' : actionType === 'ACTIVE' ? 'ACTIVE' : 'BASIC',
-                        formMode: actor.formMode,
-                        isCrit,
-                        isWeak: elMult > 1,
-                        hitIndex: oooHitIdx,
-                        targetIndex: 0,
-                      })
-                    : isCrit
-                      ? 'CRIT_BURST'
-                      : vfxKind;
-                spawnVfx(target.uid, resolvedVfx);
+                const isKill = latest[tIdx].hp <= 0;
+                const isOverkill = isKill && (combined - curTarget.hp) / Math.max(1, curTarget.maxHp) >= 0.25;
+                const isLastEnemy = isKill && latest.filter((u) => u.side === 'ENEMY' && u.hp > 0).length === 0;
+                const impactType = resolveImpactAttackVfxType(attackVfxType, {
+                  isCrit,
+                  isKill,
+                  isOverkill,
+                  isLastEnemy,
+                });
+                spawnAttackPhase(target.uid, impactType, attackPalette, 'IMPACT_END');
+                if (charDef.id === 'PR-005') {
+                  spawnVfx(
+                    target.uid,
+                    resolveOooOnHitVfxKind({
+                      action: actionType === 'ULTIMATE' ? 'ULTIMATE' : actionType === 'ACTIVE' ? 'ACTIVE' : 'BASIC',
+                      formMode: actor.formMode,
+                      isCrit,
+                      isWeak: elMult > 1,
+                      hitIndex: oooHitIdx,
+                      targetIndex: 0,
+                    })
+                  );
+                }
                 const hitsTag = skill.hits && skill.hits > 1 ? ` x${skill.hits}` : '';
                 const debTag = deb.tags.length > 0 ? ` ${deb.tags[0]}` : '';
                 spawnPopup(
@@ -1337,16 +1447,18 @@ export const BattleView: React.FC<BattleViewProps> = ({
             if (battleStateRef.current !== 'FIGHTING') return;
             const s = speedRef.current;
             setUnitAnim(actor.uid, 'FINISHER', Math.round(560 / s));
-            targetUids.forEach((uid) => spawnBattleExplosion(uid, explosionVariant));
+            targetUids.forEach((uid) =>
+              spawnBattleExplosion(uid, explosionVariant, attackPalette.primary, attackPalette.secondary)
+            );
+            if (isOffensiveSkill) {
+              spawnArenaAttack(attackVfxType, attackPalette, 'HERO_TO_ENEMY');
+            }
             if (allowUltAudio && !hasExternalExplosionTail) {
               soundFx.explosion();
             }
             triggerArenaImpact({
               shake: true,
               flash: 'amber',
-              beam: isOffensiveSkill
-                ? { direction: 'HERO_TO_ENEMY', tone: getElementBeamTone(charDef.element) }
-                : undefined,
             });
             resolveImpactAndAdvance(Math.round(140 / s), Math.round(780 / s));
           },
@@ -1358,7 +1470,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
         );
       }
     },
-    [finishBattle, pushLog, resolveStressThreshold, save.heroes, setUnitAnim, spawnBattleExplosion, spawnPopup, spawnVfx, stage.chaosAnomaly?.stressGainMult, triggerArenaImpact, triggerCutIn, updateTeamAp]
+    [finishBattle, pushLog, resolveStressThreshold, save.heroes, setUnitAnim, spawnArenaAttack, spawnAttackPhase, spawnBattleExplosion, spawnPopup, spawnVfx, stage.chaosAnomaly?.stressGainMult, triggerArenaImpact, triggerCutIn, updateTeamAp]
   );
 
   const executeEnemyTurn = useCallback(
@@ -1414,13 +1526,21 @@ export const BattleView: React.FC<BattleViewProps> = ({
       actor = decayExtendedTrackers(actor);
       currentUnits[actorIdx] = actor;
 
+      const enemyAtkPalette = resolveRiderAttackPalette(null, 'BASE', enemyDef.element);
+      const enemyAtkType: AttackVfxType = useSkill
+        ? enemyDef.isBoss
+          ? 'SPECIAL_ATTACK'
+          : 'SKILL_ATTACK'
+        : 'NORMAL_ATTACK';
+
       setUnitAnim(actor.uid, useSkill ? 'SKILL' : 'ATTACK', 600);
+      spawnAttackPhase(actor.uid, enemyAtkType, enemyAtkPalette, 'START', true);
       soundFx.attack();
       if (useSkill) {
+        spawnArenaAttack(enemyAtkType, enemyAtkPalette, 'ENEMY_TO_HERO');
         triggerArenaImpact({
           shake: enemyDef.isBoss,
           flash: enemyDef.isBoss ? 'crimson' : undefined,
-          beam: { direction: 'ENEMY_TO_HERO', tone: enemyDef.isBoss ? 'crimson' : 'violet' },
         });
       }
 
@@ -1495,7 +1615,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
               );
               pushLog(`${heroTarget.name} ใช้ Shield ดูดซับดาเมจ -${shieldResult.absorbed} เต็มจำนวน!`);
             } else {
-              spawnVfx(heroTarget.uid, useSkill ? getElementVfxKind(enemyDef.element, enemyDef.isBoss) : 'SLASH');
+              spawnAttackPhase(heroTarget.uid, enemyAtkType, enemyAtkPalette, 'IMPACT_END', true);
               spawnPopup(
                 heroTarget.uid,
                 shieldResult.absorbed > 0
@@ -1572,7 +1692,11 @@ export const BattleView: React.FC<BattleViewProps> = ({
                 anim: 'DAMAGE',
               };
               heroDamageRef.current[heroTarget.uid] = (heroDamageRef.current[heroTarget.uid] || 0) + counterDmg;
-              spawnVfx(actor.uid, heroTarget.charDef?.id === 'PR-005' ? 'OOO_TORA_CLAW' : 'SLASH');
+              const counterPal = resolveRiderAttackPalette(heroTarget.charDef, heroTarget.formMode || 'BASE');
+              spawnAttackPhase(actor.uid, 'CRITICAL_HIT', counterPal, 'IMPACT_END');
+              if (heroTarget.charDef?.id === 'PR-005') {
+                spawnVfx(actor.uid, 'OOO_TORA_CLAW');
+              }
               spawnPopup(actor.uid, `COUNTER -${counterDmg}`, 'crit');
               pushLog(`⚡ ${guaranteedCounter ? 'COUNTER' : 'PASSIVE COUNTER'}: ${heroTarget.name} สวนกลับ ${actor.name} (-${counterDmg})!`);
             }
@@ -1613,7 +1737,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
         }
       }, Math.round(840 / speedRef.current));
     },
-    [finishBattle, pushLog, resolveStressThreshold, setUnitAnim, spawnPopup, spawnVfx, stage.chaosAnomaly?.stressGainMult, triggerArenaImpact]
+    [finishBattle, pushLog, resolveStressThreshold, setUnitAnim, spawnArenaAttack, spawnAttackPhase, spawnPopup, spawnVfx, stage.chaosAnomaly?.stressGainMult, triggerArenaImpact]
   );
 
   const chooseAutoAction = useCallback((hero: BattleUnit): HeroActionType => {
@@ -1769,6 +1893,8 @@ export const BattleView: React.FC<BattleViewProps> = ({
       setCutIn(null);
       setUltimateCutscene(null);
       setBeamFx(null);
+      setArenaAttackFx(null);
+      setAttackPhaseFx([]);
       setArenaShake(false);
       setArenaFlash(null);
       setResultSummary(null);
@@ -2289,6 +2415,14 @@ export const BattleView: React.FC<BattleViewProps> = ({
       <div className="relative z-10 min-h-0 flex-1 flex items-end justify-between pl-[66px] pr-4 pt-2 pb-12">
         {/* Arena Beam / Slash Projectile FX */}
         {beamFx && <ArenaBeamFx key={beamFx.id} direction={beamFx.direction} tone={beamFx.tone} />}
+        {arenaAttackFx && (
+          <ArenaAttackTravelVfx
+            key={arenaAttackFx.id}
+            kind={arenaAttackFx.kind}
+            palette={arenaAttackFx.palette}
+            direction={arenaAttackFx.direction}
+          />
+        )}
         {/* Left: Player 3 Riders */}
         <div className="flex flex-row items-end justify-center gap-2 sm:gap-4 w-1/2">
           {heroesList.length === 0 ? (
@@ -2364,6 +2498,8 @@ export const BattleView: React.FC<BattleViewProps> = ({
               const hpPct = Math.max(0, Math.round((hero.hp / hero.maxHp) * 100));
               const unitPopups = popups.filter((p) => p.unitUid === hero.uid);
               const unitVfx = vfxList.filter((v) => v.unitUid === hero.uid);
+              const visualBuffs = resolveUnitVisualBuffs(hero);
+              const buffBursts = extractBuffBurstsFromPopups(unitPopups, hero.charDef);
 
               const motionClass =
                 hero.anim === 'RUN' || hero.anim === 'DASH'
@@ -2410,6 +2546,17 @@ export const BattleView: React.FC<BattleViewProps> = ({
                       <PixelImpactVfx kind={v.kind} />
                     </div>
                   ))}
+                  {attackPhaseFx
+                    .filter((fx) => fx.unitUid === hero.uid)
+                    .map((fx) => (
+                      <UnitAttackPhaseVfx
+                        key={fx.id}
+                        kind={fx.kind}
+                        palette={fx.palette}
+                        mode={fx.mode}
+                        flipX={fx.flipX}
+                      />
+                    ))}
 
                   {/* Overhead Mini HP & Shield Barrier Bar (Clean HSR-style) */}
                   <div className="w-20 sm:w-24 bg-[#090A0F] border border-black p-0.5 mb-1 space-y-0.5">
@@ -2437,16 +2584,24 @@ export const BattleView: React.FC<BattleViewProps> = ({
                         ▼ ACT
                       </div>
                     )}
-                    <span className="battle-sprite-unit inline-flex">
-                      <PixelSprite
-                        character={hero.charDef}
-                        mode="BATTLE"
-                        anim={hero.anim}
-                        size={104}
-                        formMode={hero.formMode || 'BASE'}
-                        customImageUrl={hero.customImageUrl}
-                      />
-                    </span>
+                    <UnitBuffVfxOverlay
+                      activeIds={visualBuffs.activeIds}
+                      auraId={visualBuffs.auraId}
+                      passiveId={visualBuffs.passiveId}
+                      burstEvents={buffBursts}
+                      alive={!isDead}
+                    >
+                      <span className="battle-sprite-unit inline-flex">
+                        <PixelSprite
+                          character={hero.charDef}
+                          mode="BATTLE"
+                          anim={hero.anim}
+                          size={104}
+                          formMode={hero.formMode || 'BASE'}
+                          customImageUrl={hero.customImageUrl}
+                        />
+                      </span>
+                    </UnitBuffVfxOverlay>
                   </div>
                 </div>
               );
@@ -2462,6 +2617,8 @@ export const BattleView: React.FC<BattleViewProps> = ({
             const hpPct = Math.max(0, Math.round((enemy.hp / enemy.maxHp) * 100));
             const unitPopups = popups.filter((p) => p.unitUid === enemy.uid);
             const unitVfx = vfxList.filter((v) => v.unitUid === enemy.uid);
+            const enemyVisualBuffs = resolveUnitVisualBuffs(enemy);
+            const enemyBuffBursts = extractBuffBurstsFromPopups(unitPopups, enemy.charDef);
 
             const motionClass =
               enemy.anim === 'ATTACK' || enemy.anim === 'SKILL'
@@ -2493,6 +2650,18 @@ export const BattleView: React.FC<BattleViewProps> = ({
                     <PixelImpactVfx kind={v.kind} />
                   </div>
                 ))}
+                {attackPhaseFx
+                  .filter((fx) => fx.unitUid === enemy.uid)
+                  .map((fx) => (
+                    <UnitAttackPhaseVfx
+                      key={fx.id}
+                      kind={fx.kind}
+                      palette={fx.palette}
+                      mode={fx.mode}
+                      flipX={fx.flipX}
+                      sizeClassName={enemy.enemyDef?.isBoss ? 'w-[195%] h-[195%]' : 'w-[185%] h-[185%]'}
+                    />
+                  ))}
 
                 {unitExplosions.map((exp) => (
                   <div key={exp.id} className="absolute inset-0 flex items-center justify-center z-40 pointer-events-none">
@@ -2502,18 +2671,20 @@ export const BattleView: React.FC<BattleViewProps> = ({
                       isMuteki={exp.variant === 'MUTEKI'}
                       isZeztz={exp.variant === 'ZEZTZ'}
                       accentPrimary={
-                        exp.variant === 'ZEZTZ'
+                        exp.accentPrimary ||
+                        (exp.variant === 'ZEZTZ'
                           ? '#EF4444'
                           : exp.variant === 'MUTEKI'
                             ? '#FACC15'
-                            : '#EC4899'
+                            : '#EC4899')
                       }
                       accentSecondary={
-                        exp.variant === 'ZEZTZ'
+                        exp.accentSecondary ||
+                        (exp.variant === 'ZEZTZ'
                           ? '#2DD4BF'
                           : exp.variant === 'MUTEKI'
                             ? '#EC4899'
-                            : '#22D3EE'
+                            : '#22D3EE')
                       }
                     />
                   </div>
@@ -2544,13 +2715,22 @@ export const BattleView: React.FC<BattleViewProps> = ({
                         ▼ ACT
                       </div>
                     )}
-                    <span className={enemy.enemyDef?.isBoss ? 'battle-sprite-boss inline-flex' : 'battle-sprite-unit inline-flex'}>
-                      <PixelSprite
-                        enemy={enemy.enemyDef}
-                        anim={enemy.anim}
-                        size={enemy.enemyDef?.isBoss ? 116 : 92}
-                      />
-                    </span>
+                    <UnitBuffVfxOverlay
+                      activeIds={enemyVisualBuffs.activeIds}
+                      auraId={null}
+                      passiveId={null}
+                      burstEvents={enemyBuffBursts}
+                      alive={!isDead}
+                      scaleClassName={enemy.enemyDef?.isBoss ? 'w-[148%] h-[148%]' : 'w-[154%] h-[154%]'}
+                    >
+                      <span className={enemy.enemyDef?.isBoss ? 'battle-sprite-boss inline-flex' : 'battle-sprite-unit inline-flex'}>
+                        <PixelSprite
+                          enemy={enemy.enemyDef}
+                          anim={enemy.anim}
+                          size={enemy.enemyDef?.isBoss ? 116 : 92}
+                        />
+                      </span>
+                    </UnitBuffVfxOverlay>
                   </div>
                 </div>
               </div>
