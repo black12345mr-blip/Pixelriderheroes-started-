@@ -549,11 +549,11 @@ export const BattleBuffStrip: React.FC<BattleBuffStripProps> = ({
 
   return (
     <div className="flex items-center gap-0.5 overflow-hidden pt-0.5">
-      {visible.map((b) => {
+      {visible.map((b, idx) => {
         const def = BUFF_MAP[b.id];
         return (
           <button
-            key={b.id}
+            key={`${b.id}-${b.sourceLabel || idx}`}
             type="button"
             onClick={(e) => {
               e.stopPropagation();
@@ -704,13 +704,13 @@ export const HeroBuffDetailModal: React.FC<HeroBuffDetailModalProps> = ({ target
               ยังไม่มีบัฟที่ทำงานอยู่บนตัวละครนี้
             </div>
           ) : (
-            target.buffs.map((b) => {
+            target.buffs.map((b, idx) => {
               const def = BUFF_MAP[b.id];
               const cat = BUFF_CATEGORY_MAP[def.category];
               const isFocus = highlightedId === b.id;
               return (
                 <button
-                  key={b.id}
+                  key={`${b.id}-${b.sourceLabel || idx}`}
                   type="button"
                   onClick={() => setSelectedId(b.id)}
                   className={`w-full text-left p-2.5 border transition-colors cursor-pointer flex items-start gap-3 ${
