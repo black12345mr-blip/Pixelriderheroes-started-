@@ -39,6 +39,7 @@ import { hasCinematicUltimate, UltimateCutscene } from './UltimateCutscene';
 import { BuffCodexPanel } from './BuffCodexPanel';
 import { BuffIcon } from './BuffIcon';
 import { BUFF_CATEGORY_MAP, BUFF_MAP, resolveRiderBuffProfile } from '../data/buffSystem';
+import { getActiveSkillApCost, getBasicSkillApGain } from '../utils/combatBuffEngine';
 
 interface CodexViewProps {
   save: PlayerSaveState;
@@ -525,7 +526,35 @@ export const CodexView: React.FC<CodexViewProps> = ({ save }) => {
                             <span>ชมท่าไม้ตาย</span>
                           </button>
                         )}
-                        <span className="text-slate-400">{Math.round(s.skill.multiplier * 100)}% ATK</span>
+                        {(() => {
+                          const apLabel =
+                            s.tag === 'BASIC'
+                              ? `+${getBasicSkillApGain(s.skill)} AP`
+                              : s.tag === 'ACTIVE'
+                                ? `${getActiveSkillApCost(s.skill)} AP`
+                                : (s.skill.apDelta ?? 0) > 0
+                                  ? `0 AP (+${s.skill.apDelta} AP)`
+                                  : '0 AP';
+                          const isTwoAp = s.tag === 'ACTIVE' && getActiveSkillApCost(s.skill) >= 2;
+                          return (
+                            <span
+                              className={`px-1.5 py-0.5 ${
+                                isTwoAp
+                                  ? 'bg-amber-500/20 text-amber-300 border border-amber-400/40'
+                                  : s.tag === 'BASIC'
+                                    ? 'bg-sky-500/15 text-sky-300'
+                                    : s.tag === 'ACTIVE'
+                                      ? 'bg-emerald-500/15 text-emerald-300'
+                                      : 'bg-amber-500/15 text-amber-200'
+                              }`}
+                            >
+                              {apLabel}
+                            </span>
+                          );
+                        })()}
+                        <span className="text-slate-400">
+                          {s.skill.multiplier > 0 ? `${Math.round(s.skill.multiplier * 100)}% ATK` : 'UTILITY'}
+                        </span>
                       </div>
                     </div>
                     <div className="text-xs font-bold text-white">{s.skill.name}</div>
@@ -587,22 +616,24 @@ export const CodexView: React.FC<CodexViewProps> = ({ save }) => {
                         </div>
                       </div>
                     </div>
-                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                      {buffProfile.activeBuffs.map((bId) => {
-                        const bd = BUFF_MAP[bId];
-                        return (
-                          <span
-                            key={bId}
-                            className="inline-flex items-center gap-1.5 px-2 py-1 bg-[#0B0E1A] border border-white/15 text-[10px] text-slate-200"
-                            title={bd.combatEffect}
-                          >
-                            <BuffIcon id={bId} size={18} />
-                            <span className="font-semibold text-white">{bd.riderName}</span>
-                            <span className="text-slate-400">· {bd.thLabel}</span>
-                          </span>
-                        );
-                      })}
-                    </div>
+                    {buffProfile.activeBuffs.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        {buffProfile.activeBuffs.map((bId) => {
+                          const bd = BUFF_MAP[bId];
+                          return (
+                            <span
+                              key={bId}
+                              className="inline-flex items-center gap-1.5 px-2 py-1 bg-[#0B0E1A] border border-white/15 text-[10px] text-slate-200"
+                              title={bd.combatEffect}
+                            >
+                              <BuffIcon id={bId} size={18} />
+                              <span className="font-semibold text-white">{bd.riderName}</span>
+                              <span className="text-slate-400">· {bd.thLabel}</span>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 );
               })()}

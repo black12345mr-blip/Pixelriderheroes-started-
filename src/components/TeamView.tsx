@@ -6,6 +6,7 @@ import { PlayerSaveState, RiderFormMode } from '../types/game';
 import { computeHeroStats, computeTeamPower, RARITY_COLORS } from '../utils/gameLogic';
 import { getConflictingTeamHeroId } from '../utils/mutekiUnlock';
 import { soundFx } from '../utils/soundFx';
+import { getActiveSkillApCost } from '../utils/combatBuffEngine';
 import { PixelSprite } from './PixelSprite';
 
 interface TeamViewProps {
@@ -235,13 +236,16 @@ export const TeamView: React.FC<TeamViewProps> = ({ save, onUpdateTeam, onStartB
                     {/* CZN Cards contributed by this Rider */}
                     <div className="bg-[#080B14] border border-[#242C46] p-2 text-[10px] font-mono space-y-0.5">
                       <div className="flex items-center justify-between text-sky-300 truncate">
-                        <span>[1 AP] {fd ? fd.enhancedSkillName : effSkills.activeSkill.name}</span>
+                        <span>[{getActiveSkillApCost(effSkills.activeSkill)} AP] {fd ? fd.enhancedSkillName : effSkills.activeSkill.name}</span>
                         <span className="text-slate-400">SKILL</span>
                       </div>
                       <div className="flex items-center justify-between text-amber-300 truncate">
                         <span className="inline-flex items-center gap-1">
                           <Flame className="w-3 h-3 shrink-0" />
-                          <span>[0 AP] {fd ? fd.enhancedUltimateName : effSkills.ultimateSkill.name}</span>
+                          <span>
+                            [{(effSkills.ultimateSkill.apDelta ?? 0) > 0 ? `+${effSkills.ultimateSkill.apDelta}` : '0'} AP]{' '}
+                            {fd ? fd.enhancedUltimateName : effSkills.ultimateSkill.name}
+                          </span>
                         </span>
                         <span className="text-amber-200">EGO</span>
                       </div>

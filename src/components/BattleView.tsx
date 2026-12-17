@@ -44,13 +44,26 @@ import {
   applyShieldDamageAbsorption,
   buildUnitActiveBuffBadges,
   computeTeamAuraSummary,
+  getActiveSkillApCost,
+  getBasicSkillApGain,
+  getEffectiveUnitSpd,
   INITIAL_BUFF_TRACKERS,
+  MAX_TEAM_AP,
+  resolveBonusDropPct,
+  START_TEAM_AP,
   UnitBuffTrackers,
 } from '../utils/combatBuffEngine';
+import {
+  applyHitDebuffsToTarget,
+  applySkillUtilityEffects,
+  CombatStatAdapter,
+  computeConditionalDamageMult,
+  decayExtendedTrackers,
+  popupKindToTone,
+  reorderUidOrderAdvanceTeam,
+} from '../utils/skillEffectResolver';
 
 type HeroActionType = 'BASIC' | 'ACTIVE' | 'ULTIMATE' | 'GUARD';
-
-const MAX_TEAM_AP = 3;
 
 interface BattleUnit extends UnitBuffTrackers {
   uid: string;
@@ -81,6 +94,15 @@ interface BattleUnit extends UnitBuffTrackers {
   invincibleTurns: number;
   anim: AnimState;
 }
+
+const BATTLE_UNIT_ADAPTER: CombatStatAdapter<BattleUnit> = {
+  getAtkBuffPct: (u) => u.atkBuffPercent,
+  setAtkBuff: (u, pct, turns) => ({ ...u, atkBuffPercent: pct, atkBuffTurns: turns }),
+  getDefBuffPct: (u) => u.defBuffPercent,
+  setDefBuff: (u, pct, turns) => ({ ...u, defBuffPercent: pct, defBuffTurns: turns }),
+  getDefDebuffPct: (u) => u.defDebuffPercent,
+  setDefDebuff: (u, pct, turns) => ({ ...u, defDebuffPercent: pct, defDebuffTurns: turns }),
+};
 
 interface FloatingPopup {
   id: string;
@@ -210,7 +232,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
   } | null>(null);
   const [logs, setLogs] = useState<string[]>([]);
   const [showStatsDrawer, setShowStatsDrawer] = useState(false);
-  const [teamAp, setTeamAp] = useState(MAX_TEAM_AP);
+  const [teamAp, setTeamAp] = useState(START_TEAM_AP);
   const [resultSummary, setResultSummary] = useState<BattleResultSummary | null>(null);
   const [autoNextEnabled, setAutoNextEnabled] = useState(true);
   const [autoAdvanceSec, setAutoAdvanceSec] = useState<number | null>(null);
@@ -225,9 +247,12 @@ export const BattleView: React.FC<BattleViewProps> = ({
   const isPausedRef = useRef(isPaused);
   const isOverlayRef = useRef(isOverlayOpen);
   const speedRef = useRef(speedMult);
-  const teamApRef = useRef(MAX_TEAM_AP);
+  const teamApRef = useRef(START_TEAM_AP);
   const timerRef = useRef<number | null>(null);
   const turnCursorRef = useRef<{ idx: number; round: number }>({ idx: 0, round: 1 });
+  const pendingBonusTurnUidRef = useRef<string | null>(null);
+  const manualAdvanceRef = useRef<(() => void) | null>(null);
+  const dropBoostActiveRef = useRef(false);
   const heroDamageRef = useRef<Record<string, number>>({});
   const heroHealRef = useRef<Record<string, number>>({});
   const battleStartMsRef = useRef<number>(Date.now());
@@ -481,6 +506,8 @@ export const BattleView: React.FC<BattleViewProps> = ({
         window.clearTimeout(timerRef.current);
         timerRef.current = null;
       }
+      pendingBonusTurnUidRef.current = null;
+      manualAdvanceRef.current = null;
       setWaitingManualHeroUid(null);
 
       const currentHeroes = unitsRef.current.filter((u) => u.side === 'HERO');
@@ -532,8 +559,13 @@ export const BattleView: React.FC<BattleViewProps> = ({
               : 1;
         const rank: 'S' | 'A' | 'B' = stars === 3 ? 'S' : stars === 2 ? 'A' : 'B';
 
-        // Infinite Mode does not drop Relics
+        // Infinite Mode does not drop Relics; apply RIDER_LUCK / drop boost bonus to Gold
         const droppedItem: EquipmentItem | null = null;
+        const bonusDropPct = resolveBonusDropPct(
+          currentHeroes.map((h) => ({ alive: h.hp > 0, charDef: h.charDef, formMode: h.formMode })),
+          dropBoostActiveRef.current
+        );
+        const finalGold = Math.round(stage.rewards.gold * (1 + bonusDropPct / 100));
 
         setResultSummary({
           outcome: 'VICTORY',
@@ -546,7 +578,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
           elapsedSec,
           totalDamageDealt,
           expGained: stage.rewards.exp,
-          goldGained: stage.rewards.gold,
+          goldGained: finalGold,
           gemsGained: stage.rewards.gems,
           droppedItem,
           squadReports,
@@ -557,11 +589,15 @@ export const BattleView: React.FC<BattleViewProps> = ({
           stageId: stage.id,
           floorNumber: playingFloor,
           exp: stage.rewards.exp,
-          gold: stage.rewards.gold,
+          gold: finalGold,
           gems: stage.rewards.gems,
           droppedItem,
         });
-        pushLog(`Floor ${playingFloor} Clear! +${stage.rewards.exp} EXP · +${stage.rewards.gold} Gold`);
+        pushLog(
+          `Floor ${playingFloor} Clear! +${stage.rewards.exp} EXP · +${finalGold} Gold${
+            bonusDropPct > 0 ? ` (Luck +${bonusDropPct}%)` : ''
+          }`
+        );
       } else {
         soundFx.defeat();
         setResultSummary({
@@ -598,11 +634,6 @@ export const BattleView: React.FC<BattleViewProps> = ({
         return;
       }
 
-      let actionType: HeroActionType = requestedAction;
-      if ((actionType === 'ACTIVE' || actionType === 'GUARD') && teamApRef.current < 1) {
-        actionType = 'BASIC';
-      }
-
       let actor = { ...currentUnits[actorIdx] };
       const charDef = actor.charDef!;
       const enemiesAlive = currentUnits.filter((u) => u.side === 'ENEMY' && u.hp > 0);
@@ -612,6 +643,39 @@ export const BattleView: React.FC<BattleViewProps> = ({
       }
 
       const effSkills = getEffectiveSkills(charDef, actor.formMode || 'BASE');
+      const activeApCost = getActiveSkillApCost(effSkills.activeSkill);
+      const isSilenced = actor.silenceTurns > 0;
+
+      let actionType: HeroActionType = requestedAction;
+      if (isSilenced && (actionType === 'ACTIVE' || actionType === 'ULTIMATE')) {
+        actionType = 'BASIC';
+        spawnPopup(actor.uid, 'SILENCED', 'damage');
+      }
+      if (actionType === 'ACTIVE' && teamApRef.current < activeApCost) {
+        actionType = 'BASIC';
+      } else if (actionType === 'GUARD' && teamApRef.current < 1) {
+        actionType = 'BASIC';
+      }
+
+      // Start-of-turn Burn tick on hero
+      if (actor.burnTurns > 0) {
+        const burnDmg = Math.max(15, Math.round(actor.maxHp * 0.05));
+        actor.hp = Math.max(0, actor.hp - burnDmg);
+        spawnPopup(actor.uid, `BURN -${burnDmg}`, 'damage');
+        if (actor.hp <= 0) {
+          currentUnits[actorIdx] = actor;
+          unitsRef.current = currentUnits;
+          setUnits([...currentUnits]);
+          pushLog(`🔥 ${actor.name} พ่ายแพ้จากสถานะ Burn!`);
+          if (!currentUnits.some((u) => u.side === 'HERO' && u.hp > 0)) {
+            window.setTimeout(() => finishBattle('DEFEAT'), 420);
+          } else {
+            timerRef.current = window.setTimeout(nextTurnCallback, Math.round(380 / speedRef.current));
+          }
+          return;
+        }
+      }
+
       const teamAuras = computeTeamAuraSummary(
         currentUnits.filter((u) => u.side === 'HERO' && u.hp > 0)
       );
@@ -660,6 +724,11 @@ export const BattleView: React.FC<BattleViewProps> = ({
         if (actor.breakdownTurns > 0) actor.breakdownTurns -= 1;
         if (actor.invincibleTurns > 0) actor.invincibleTurns -= 1;
         if (actor.immunityTurns > 0) actor.immunityTurns -= 1;
+        if (actor.defDebuffTurns > 0) {
+          actor.defDebuffTurns -= 1;
+          if (actor.defDebuffTurns === 0) actor.defDebuffPercent = 0;
+        }
+        actor = decayExtendedTrackers(actor);
 
         currentUnits[actorIdx] = actor;
         unitsRef.current = currentUnits;
@@ -698,8 +767,9 @@ export const BattleView: React.FC<BattleViewProps> = ({
         formDef && actionType === 'ULTIMATE' ? 1 + formDef.enhancedUltimateMultBonus : 1;
 
       const epiphanyAtkPct = actor.epiphanyTurns > 0 ? 30 : 0;
+      const atkDebuffPct = actor.atkDebuffTurns > 0 ? actor.atkDebuffPct : 0;
       const effectiveAtk = Math.round(
-        actor.atk * (1 + (actor.atkBuffPercent + epiphanyAtkPct + teamAuras.atkPct) / 100)
+        actor.atk * Math.max(0.4, 1 + (actor.atkBuffPercent + epiphanyAtkPct + teamAuras.atkPct - atkDebuffPct) / 100)
       );
       const skillScale = 1 + ((save.heroes[charDef.id]?.skillLevel || 1) - 1) * 0.05;
       const epiphanyUltBonusMult =
@@ -710,7 +780,8 @@ export const BattleView: React.FC<BattleViewProps> = ({
         (charDef.id === 'PR-L01' && actor.stress >= 50 ? 0.1 : 0) +
         (charDef.id === 'PR-020M' ? 0.15 : 0) +
         (actor.critBuffTurns > 0 ? actor.critBuffPct / 100 : 0) +
-        teamAuras.critPct / 100;
+        teamAuras.critPct / 100 +
+        (skill.bonusCritRatePct ?? 0) / 100;
 
       const isOffensiveSkill = skill.target === 'ALL_ENEMIES' || skill.target === 'SINGLE_ENEMY';
       const spdScale = speedRef.current;
@@ -729,7 +800,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
           : 0;
 
       if (actionType === 'BASIC') {
-        updateTeamAp(teamApRef.current + 1);
+        updateTeamAp(teamApRef.current + getBasicSkillApGain(skill));
         const basicPose =
           charDef.id === 'PR-005'
             ? resolveOooAttackAnim({ action: 'BASIC', hitCount: oooHitIdx, formMode: actor.formMode })
@@ -742,7 +813,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
           setUnitAnim(actor.uid, basicPose, Math.round(540 / spdScale));
         }, Math.round(130 / spdScale));
       } else if (actionType === 'ACTIVE') {
-        updateTeamAp(teamApRef.current - 1);
+        updateTeamAp(teamApRef.current - activeApCost);
         if (isOffensiveSkill) {
           setUnitAnim(actor.uid, 'DASH', Math.round(320 / spdScale));
           window.setTimeout(() => {
@@ -754,17 +825,17 @@ export const BattleView: React.FC<BattleViewProps> = ({
         }
         soundFx.skill();
         triggerArenaImpact({
-          shake: skill.target === 'ALL_ENEMIES',
+          shake: skill.target === 'ALL_ENEMIES' && skill.multiplier > 0,
           beam: isOffensiveSkill
             ? { direction: 'HERO_TO_ENEMY', tone: getElementBeamTone(charDef.element) }
             : undefined,
         });
         const tag =
           skill.target === 'ALL_ENEMIES'
-            ? 'AOE · 1 AP'
+            ? `AOE · ${activeApCost} AP`
             : skill.target === 'SINGLE_ENEMY'
-              ? 'SINGLE · 1 AP'
-              : 'SUPPORT · 1 AP';
+              ? `SINGLE · ${activeApCost} AP`
+              : `SUPPORT · ${activeApCost} AP`;
         triggerCutIn(
           charDef,
           actor.customImageUrl,
@@ -806,6 +877,10 @@ export const BattleView: React.FC<BattleViewProps> = ({
 
       if (actionType === 'ULTIMATE') {
         actor.energy = 0;
+        if ((skill.apDelta ?? 0) > 0) {
+          updateTeamAp(teamApRef.current + skill.apDelta!);
+          spawnPopup(actor.uid, `+${skill.apDelta} AP`, 'buff');
+        }
       } else {
         const energyGain = skill.energyGain ?? (actionType === 'ACTIVE' ? 35 : 25);
         actor.energy = Math.min(100, actor.energy + energyGain);
@@ -841,6 +916,11 @@ export const BattleView: React.FC<BattleViewProps> = ({
       if (actor.breakdownTurns > 0) actor.breakdownTurns -= 1;
       if (actor.invincibleTurns > 0) actor.invincibleTurns -= 1;
       if (actor.immunityTurns > 0) actor.immunityTurns -= 1;
+      if (actor.defDebuffTurns > 0) {
+        actor.defDebuffTurns -= 1;
+        if (actor.defDebuffTurns === 0) actor.defDebuffPercent = 0;
+      }
+      actor = decayExtendedTrackers(actor);
 
       if (actor.immunityTurns > 0 && actor.stress >= 100) {
         actor.stress = 85;
@@ -856,115 +936,147 @@ export const BattleView: React.FC<BattleViewProps> = ({
       const resolveImpactAndAdvance = (contactDelay: number, turnEndDelay: number) => {
         window.setTimeout(() => {
           if (battleStateRef.current !== 'FIGHTING') return;
-          const latest = [...unitsRef.current];
+          let latest = [...unitsRef.current];
+          let actionTotalDmg = 0;
+          let consumedStacks = 0;
+          const isSupportTarget = !isOffensiveSkill;
 
-        if (skill.target === 'TEAM_DEF_BUFF' || skill.target === 'SELF_SHIELD') {
-          soundFx.buff('sfx');
-          const pct = skill.buffPercent || 30;
-          const turns = skill.buffTurns || 2;
-          for (let i = 0; i < latest.length; i++) {
-            if (latest[i].side === 'HERO' && latest[i].hp > 0) {
-              if (skill.target === 'SELF_SHIELD' && latest[i].uid !== actor.uid) continue;
-              const shieldAmt = Math.round(latest[i].maxHp * 0.24);
-              latest[i] = {
-                ...latest[i],
-                defBuffPercent: Math.max(latest[i].defBuffPercent, pct),
-                defBuffTurns: Math.max(latest[i].defBuffTurns, turns),
-                shieldHp: Math.max(latest[i].shieldHp, shieldAmt),
-                maxShieldHp: Math.max(latest[i].maxShieldHp, shieldAmt),
-                immunityTurns: Math.max(latest[i].immunityTurns, skill.target === 'TEAM_DEF_BUFF' ? 2 : 1),
-                stress: Math.max(0, latest[i].stress - 20),
-              };
-              spawnVfx(latest[i].uid, 'SHIELD');
-              spawnPopup(latest[i].uid, `SHLD +${shieldAmt} · IMMUN`, 'buff');
-            }
-          }
-          pushLog(`${actor.name} ใช้ ${displaySkillName} (Shield +24% HP, DEF +${pct}%, กันสถานะ 2T)`);
-        } else if (skill.target === 'TEAM_ATK_BUFF') {
-          soundFx.buff('sfx');
-          const pct = skill.buffPercent || 25;
-          const turns = skill.buffTurns || 2;
-          for (let i = 0; i < latest.length; i++) {
-            if (latest[i].side === 'HERO' && latest[i].hp > 0) {
-              latest[i] = {
-                ...latest[i],
-                atkBuffPercent: Math.max(latest[i].atkBuffPercent, pct),
-                atkBuffTurns: Math.max(latest[i].atkBuffTurns, turns),
-                spdBuffPct: Math.max(latest[i].spdBuffPct, 15),
-                spdBuffTurns: Math.max(latest[i].spdBuffTurns, turns),
-                critBuffPct: Math.max(latest[i].critBuffPct, 15),
-                critBuffTurns: Math.max(latest[i].critBuffTurns, turns),
-              };
-              spawnVfx(latest[i].uid, 'SHIELD');
-              spawnPopup(latest[i].uid, `ATK+${pct}% · CRIT+15%`, 'buff');
-            }
-          }
-          pushLog(`${actor.name} ใช้ ${displaySkillName} (ATK +${pct}%, SPD +15%, CRIT +15%)`);
-        } else if (skill.target === 'TEAM_HEAL') {
-          soundFx.buff('sfx');
-          let totalHealed = 0;
-          let sampleHeal = 0;
-          for (let i = 0; i < latest.length; i++) {
-            if (latest[i].side === 'HERO' && latest[i].hp > 0) {
-              const healAmt = Math.round(
-                (effectiveAtk * 1.15 + latest[i].maxHp * 0.14) * ((skill.healPercent || 25) / 25)
+          if (isSupportTarget && skill.explicitEffectsOnly) {
+            soundFx.buff('sfx');
+            if (skill.target.includes('TEAM')) {
+              latest = latest.map((u) =>
+                u.side === 'HERO' && u.hp > 0
+                  ? { ...u, stress: Math.max(0, u.stress - 25) }
+                  : u
               );
-              sampleHeal = healAmt;
-              const nextHp = Math.min(latest[i].maxHp, latest[i].hp + healAmt);
-              totalHealed += Math.max(0, nextHp - latest[i].hp);
-              latest[i] = {
-                ...latest[i],
-                hp: nextHp,
-                stress: Math.max(0, latest[i].stress - 25),
-                defDebuffPercent: 0,
-                defDebuffTurns: 0,
-                breakdownTurns: 0,
-                regenPct: Math.max(latest[i].regenPct, 8),
-                regenTurns: Math.max(latest[i].regenTurns, 2),
-                ...(skill.buffPercent
-                  ? { defBuffPercent: skill.buffPercent, defBuffTurns: skill.buffTurns || 2 }
-                  : {}),
-              };
-              spawnVfx(latest[i].uid, 'SHIELD');
-              spawnPopup(latest[i].uid, `+${healAmt} · CLEANSE · HoT`, 'heal');
             }
-          }
-          heroHealRef.current[actor.uid] = (heroHealRef.current[actor.uid] || 0) + totalHealed;
-          pushLog(`${actor.name} ใช้ ${displaySkillName} (+${sampleHeal} HP, Cleanse & Regen 2T)`);
-        } else if (skill.target === 'ALL_ENEMIES') {
-          let totalDmg = 0;
-          let anyCrit = false;
-          let enemyHitOrder = 0;
-          const actorCritProb = Math.min(0.95, (actor.critRatePct ?? 15) / 100 + passiveCritBonus);
-          const actorCritMult = ((actor.critDmgPct ?? 150) + teamAuras.critDmgPct) / 100;
-          for (let i = 0; i < latest.length; i++) {
-            if (latest[i].side === 'ENEMY' && latest[i].hp > 0) {
+            spawnVfx(actor.uid, 'SHIELD');
+            pushLog(`${actor.name} ใช้ ${displaySkillName}`);
+          } else if (skill.target === 'TEAM_DEF_BUFF' || skill.target === 'SELF_SHIELD') {
+            soundFx.buff('sfx');
+            const pct = skill.buffPercent || 30;
+            const turns = skill.buffTurns || 2;
+            for (let i = 0; i < latest.length; i++) {
+              if (latest[i].side === 'HERO' && latest[i].hp > 0) {
+                if (skill.target === 'SELF_SHIELD' && latest[i].uid !== actor.uid) continue;
+                const shieldAmt = Math.round(latest[i].maxHp * 0.24);
+                latest[i] = {
+                  ...latest[i],
+                  defBuffPercent: Math.max(latest[i].defBuffPercent, pct),
+                  defBuffTurns: Math.max(latest[i].defBuffTurns, turns),
+                  shieldHp: Math.max(latest[i].shieldHp, shieldAmt),
+                  maxShieldHp: Math.max(latest[i].maxShieldHp, shieldAmt),
+                  immunityTurns: Math.max(latest[i].immunityTurns, skill.target === 'TEAM_DEF_BUFF' ? 2 : 1),
+                  stress: Math.max(0, latest[i].stress - 20),
+                };
+                spawnVfx(latest[i].uid, 'SHIELD');
+                spawnPopup(latest[i].uid, `SHLD +${shieldAmt} · IMMUN`, 'buff');
+              }
+            }
+            pushLog(`${actor.name} ใช้ ${displaySkillName} (Shield +24% HP, DEF +${pct}%, กันสถานะ 2T)`);
+          } else if (skill.target === 'TEAM_ATK_BUFF') {
+            soundFx.buff('sfx');
+            const pct = skill.buffPercent || 25;
+            const turns = skill.buffTurns || 2;
+            for (let i = 0; i < latest.length; i++) {
+              if (latest[i].side === 'HERO' && latest[i].hp > 0) {
+                latest[i] = {
+                  ...latest[i],
+                  atkBuffPercent: Math.max(latest[i].atkBuffPercent, pct),
+                  atkBuffTurns: Math.max(latest[i].atkBuffTurns, turns),
+                  spdBuffPct: Math.max(latest[i].spdBuffPct, 15),
+                  spdBuffTurns: Math.max(latest[i].spdBuffTurns, turns),
+                  critBuffPct: Math.max(latest[i].critBuffPct, 15),
+                  critBuffTurns: Math.max(latest[i].critBuffTurns, turns),
+                };
+                spawnVfx(latest[i].uid, 'SHIELD');
+                spawnPopup(latest[i].uid, `ATK+${pct}% · CRIT+15%`, 'buff');
+              }
+            }
+            pushLog(`${actor.name} ใช้ ${displaySkillName} (ATK +${pct}%, SPD +15%, CRIT +15%)`);
+          } else if (skill.target === 'TEAM_HEAL') {
+            soundFx.buff('sfx');
+            let totalHealed = 0;
+            let sampleHeal = 0;
+            for (let i = 0; i < latest.length; i++) {
+              if (latest[i].side === 'HERO' && latest[i].hp > 0) {
+                const healAmt = Math.round(
+                  (effectiveAtk * 1.15 + latest[i].maxHp * 0.14) * ((skill.healPercent || 25) / 25)
+                );
+                sampleHeal = healAmt;
+                const nextHp = Math.min(latest[i].maxHp, latest[i].hp + healAmt);
+                totalHealed += Math.max(0, nextHp - latest[i].hp);
+                latest[i] = {
+                  ...latest[i],
+                  hp: nextHp,
+                  stress: Math.max(0, latest[i].stress - 25),
+                  defDebuffPercent: 0,
+                  defDebuffTurns: 0,
+                  breakdownTurns: 0,
+                  regenPct: Math.max(latest[i].regenPct, 8),
+                  regenTurns: Math.max(latest[i].regenTurns, 2),
+                  ...(skill.buffPercent
+                    ? { defBuffPercent: skill.buffPercent, defBuffTurns: skill.buffTurns || 2 }
+                    : {}),
+                };
+                spawnVfx(latest[i].uid, 'SHIELD');
+                spawnPopup(latest[i].uid, `+${healAmt} · CLEANSE · HoT`, 'heal');
+              }
+            }
+            heroHealRef.current[actor.uid] = (heroHealRef.current[actor.uid] || 0) + totalHealed;
+            pushLog(`${actor.name} ใช้ ${displaySkillName} (+${sampleHeal} HP, Cleanse & Regen 2T)`);
+          } else if (skill.target === 'ALL_ENEMIES') {
+            const aliveHeroesNow = latest.filter((u) => u.side === 'HERO' && u.hp > 0);
+            const aliveEnemiesNow = latest.filter((u) => u.side === 'ENEMY' && u.hp > 0);
+            const pickedEnemies = aliveEnemiesNow.slice(0, skill.maxTargets ?? aliveEnemiesNow.length);
+            const totalMult = skill.multiplier * formUltMult;
+            let anyCrit = false;
+            const actorCritProb = Math.min(0.95, (actor.critRatePct ?? 15) / 100 + passiveCritBonus);
+            const actorCritMult = ((actor.critDmgPct ?? 150) + teamAuras.critDmgPct) / 100;
+
+            pickedEnemies.forEach((picked, enemyHitOrder) => {
+              const i = latest.findIndex((u) => u.uid === picked.uid);
+              if (i === -1 || latest[i].hp <= 0) return;
               const target = latest[i];
+              if (totalMult <= 0) {
+                const deb = applyHitDebuffsToTarget(target, skill, BATTLE_UNIT_ADAPTER);
+                latest[i] = deb.next;
+                spawnVfx(target.uid, vfxKind);
+                if (deb.tags.length > 0) spawnPopup(target.uid, deb.tags.join(' '), 'damage');
+                return;
+              }
               const isCrit = Math.random() < actorCritProb;
               if (isCrit) anyCrit = true;
-              const effEnemyDef = target.def * Math.max(0.3, 1 - (target.defDebuffPercent || 0) / 100);
+              const cond = computeConditionalDamageMult({
+                actor,
+                target,
+                allies: aliveHeroesNow,
+                enemies: aliveEnemiesNow,
+                skill,
+                isUltimate: actionType === 'ULTIMATE',
+              });
+              consumedStacks = Math.max(consumedStacks, cond.consumedStacks);
+              const effEnemyDef =
+                target.def *
+                Math.max(0, 1 - (target.defDebuffPercent || 0) / 100) *
+                Math.max(0, 1 - (skill.ignoreDefPct || 0) / 100);
               const elMult = target.enemyDef ? getElementalAdvantage(charDef.element, target.enemyDef.element) : 1;
               const raw =
                 effectiveAtk *
-                skill.multiplier *
-                formUltMult *
+                totalMult *
                 skillScale *
                 epiphanyUltBonusMult *
+                cond.mult *
                 elMult *
                 (isCrit ? actorCritMult : 1);
               const mitigated = Math.max(25, Math.round(raw * (100 / (100 + effEnemyDef * 0.85))));
-              latest[i] = {
-                ...target,
-                hp: Math.max(0, target.hp - mitigated),
-                ...(skill.enemyDefDownPct
-                  ? {
-                      defDebuffPercent: Math.max(target.defDebuffPercent, skill.enemyDefDownPct),
-                      defDebuffTurns: Math.max(target.defDebuffTurns, skill.enemyDefDownTurns || 2),
-                    }
-                  : {}),
-                anim: 'DAMAGE',
-              };
-              totalDmg += mitigated;
+              const deb = applyHitDebuffsToTarget(
+                { ...target, hp: Math.max(0, target.hp - mitigated), anim: 'DAMAGE' as const },
+                skill,
+                BATTLE_UNIT_ADAPTER
+              );
+              latest[i] = deb.next;
+              actionTotalDmg += mitigated;
               const resolvedVfx: VfxKind =
                 charDef.id === 'PR-005'
                   ? resolveOooOnHitVfxKind({
@@ -978,123 +1090,187 @@ export const BattleView: React.FC<BattleViewProps> = ({
                   : isCrit
                     ? 'CRIT_BURST'
                     : vfxKind;
-              enemyHitOrder += 1;
               spawnVfx(target.uid, resolvedVfx);
+              const suffix = deb.tags.length > 0 ? ` ${deb.tags[0]}` : '';
               spawnPopup(
                 target.uid,
-                `${isCrit ? 'CRIT! ' : elMult > 1 ? 'WEAK! ' : ''}-${mitigated}`,
+                `${isCrit ? 'CRIT! ' : elMult > 1 ? 'WEAK! ' : ''}-${mitigated}${suffix}`,
                 isCrit ? 'crit' : 'damage'
               );
+            });
+            if (totalMult <= 0) {
+              soundFx.buff('sfx');
+              pushLog(`${actor.name} ใช้ ${displaySkillName} ใส่ศัตรูทุกตัว`);
+            } else {
+              if (anyCrit || actionType === 'ULTIMATE') {
+                triggerArenaImpact({ shake: true, flash: actionType === 'ULTIMATE' ? 'amber' : undefined });
+              }
+              heroDamageRef.current[actor.uid] = (heroDamageRef.current[actor.uid] || 0) + actionTotalDmg;
+              soundFx.hit();
+              pushLog(`${actor.name} ใช้ ${displaySkillName} (${actionTotalDmg.toLocaleString()} AOE DMG)`);
             }
-          }
-          if (anyCrit || actionType === 'ULTIMATE') {
-            triggerArenaImpact({ shake: true, flash: actionType === 'ULTIMATE' ? 'amber' : undefined });
-          }
-          heroDamageRef.current[actor.uid] = (heroDamageRef.current[actor.uid] || 0) + totalDmg;
-          soundFx.hit();
-          pushLog(`${actor.name} ใช้ ${displaySkillName} (${totalDmg.toLocaleString()} AOE DMG)`);
-        } else {
-          const alive = latest.filter((u) => u.side === 'ENEMY' && u.hp > 0);
-          const target = alive.sort((a, b) => a.hp - b.hp)[0];
-          if (target) {
-            const tIdx = latest.findIndex((u) => u.uid === target.uid);
-            const curTarget = latest[tIdx];
-            const actorCritProb = Math.min(0.95, (actor.critRatePct ?? 15) / 100 + passiveCritBonus);
-            const actorCritMult = (actor.critDmgPct ?? 150) / 100;
-            const isCrit = Math.random() < actorCritProb;
-            const effEnemyDef = curTarget.def * Math.max(0.3, 1 - (curTarget.defDebuffPercent || 0) / 100);
-            const elMult = curTarget.enemyDef ? getElementalAdvantage(charDef.element, curTarget.enemyDef.element) : 1;
-            const raw =
-              effectiveAtk *
-              skill.multiplier *
-              formUltMult *
-              skillScale *
-              epiphanyUltBonusMult *
-              elMult *
-              (isCrit ? actorCritMult : 1);
-            const mitigated = Math.max(25, Math.round(raw * (100 / (100 + effEnemyDef * 0.85))));
-            latest[tIdx] = {
-              ...curTarget,
-              hp: Math.max(0, curTarget.hp - mitigated),
-              ...(skill.enemyDefDownPct
-                ? {
-                    defDebuffPercent: Math.max(curTarget.defDebuffPercent, skill.enemyDefDownPct),
-                    defDebuffTurns: Math.max(curTarget.defDebuffTurns, skill.enemyDefDownTurns || 2),
-                  }
-                : {}),
-              anim: 'DAMAGE',
-            };
-            heroDamageRef.current[actor.uid] = (heroDamageRef.current[actor.uid] || 0) + mitigated;
-            if (isCrit || actionType === 'ULTIMATE') {
-              triggerArenaImpact({ shake: true, flash: actionType === 'ULTIMATE' ? 'amber' : undefined });
-            }
-            soundFx.hit();
-            const resolvedVfx: VfxKind =
-              charDef.id === 'PR-005'
-                ? resolveOooOnHitVfxKind({
-                    action: actionType === 'ULTIMATE' ? 'ULTIMATE' : actionType === 'ACTIVE' ? 'ACTIVE' : 'BASIC',
-                    formMode: actor.formMode,
-                    isCrit,
-                    isWeak: elMult > 1,
-                    hitIndex: oooHitIdx,
-                    targetIndex: 0,
-                  })
-                : isCrit
-                  ? 'CRIT_BURST'
-                  : vfxKind;
-            spawnVfx(target.uid, resolvedVfx);
-            spawnPopup(
-              target.uid,
-              `${isCrit ? 'CRIT! ' : elMult > 1 ? 'WEAK! ' : ''}-${mitigated}${skill.enemyDefDownPct ? ` DEF-${skill.enemyDefDownPct}%` : ''}`,
-              isCrit ? 'crit' : 'damage'
-            );
-            pushLog(
-              `${actor.name} ใช้ ${displaySkillName} ใส่ ${target.name} (-${mitigated.toLocaleString()}${
-                elMult > 1 ? ' · WEAKNESS!' : ''
-              }${
-                skill.enemyDefDownPct ? `, DEF-${skill.enemyDefDownPct}% ${skill.enemyDefDownTurns || 2}T` : ''
-              }${epiphanyUltBonusMult > 1 ? ' · EPIPHANY BURST!' : ''})`
-            );
-          }
-        }
-
-        if (skill.grantsSelfInvincibleTurns && skill.grantsSelfInvincibleTurns > 0) {
-          const aIdx = latest.findIndex((u) => u.uid === actor.uid);
-          if (aIdx !== -1 && latest[aIdx].hp > 0) {
-            const aegisShield = Math.round(latest[aIdx].maxHp * 0.35);
-            latest[aIdx] = {
-              ...latest[aIdx],
-              invincibleTurns: Math.max(latest[aIdx].invincibleTurns, skill.grantsSelfInvincibleTurns),
-              immunityTurns: Math.max(latest[aIdx].immunityTurns, 2),
-              shieldHp: Math.max(latest[aIdx].shieldHp, aegisShield),
-              maxShieldHp: Math.max(latest[aIdx].maxShieldHp, aegisShield),
-              energyRegenAmt: Math.max(latest[aIdx].energyRegenAmt, 15),
-              energyRegenTurns: Math.max(latest[aIdx].energyRegenTurns, 2),
-            };
-            spawnVfx(actor.uid, 'SHIELD');
-            spawnPopup(actor.uid, 'AEGIS · INVINCIBLE!', 'buff');
-            pushLog(`★ ${actor.name} เข้าสู่สถานะอมตะ MUTEKI + Aegis Shield (${skill.grantsSelfInvincibleTurns} เทิร์น)!`);
-          }
-        }
-        if (skill.teamAtkBuffPercent && skill.teamAtkBuffPercent > 0) {
-          const atkPct = skill.teamAtkBuffPercent;
-          const atkTurns = skill.teamAtkBuffTurns || 2;
-          for (let i = 0; i < latest.length; i++) {
-            if (latest[i].side === 'HERO' && latest[i].hp > 0) {
-              latest[i] = {
-                ...latest[i],
-                atkBuffPercent: Math.max(latest[i].atkBuffPercent, atkPct),
-                atkBuffTurns: Math.max(latest[i].atkBuffTurns, atkTurns),
-              };
-              if (latest[i].uid !== actor.uid) {
-                spawnPopup(latest[i].uid, `TEAM ATK +${atkPct}%`, 'buff');
+          } else {
+            const aliveHeroesNow = latest.filter((u) => u.side === 'HERO' && u.hp > 0);
+            const aliveEnemiesNow = latest.filter((u) => u.side === 'ENEMY' && u.hp > 0);
+            const target = [...aliveEnemiesNow].sort((a, b) => a.hp - b.hp)[0];
+            if (target) {
+              const tIdx = latest.findIndex((u) => u.uid === target.uid);
+              const curTarget = latest[tIdx];
+              const totalMult = skill.multiplier * formUltMult;
+              if (totalMult <= 0) {
+                const deb = applyHitDebuffsToTarget(curTarget, skill, BATTLE_UNIT_ADAPTER);
+                latest[tIdx] = deb.next;
+                soundFx.buff('sfx');
+                spawnVfx(target.uid, vfxKind);
+                if (deb.tags.length > 0) spawnPopup(target.uid, deb.tags.join(' '), 'damage');
+                pushLog(`${actor.name} ใช้ ${displaySkillName} ใส่ ${target.name}${deb.tags.length > 0 ? ` (${deb.tags.join(', ')})` : ''}`);
+              } else {
+                const actorCritProb = Math.min(0.95, (actor.critRatePct ?? 15) / 100 + passiveCritBonus);
+                const actorCritMult = ((actor.critDmgPct ?? 150) + teamAuras.critDmgPct) / 100;
+                const isCrit = Math.random() < actorCritProb;
+                const cond = computeConditionalDamageMult({
+                  actor,
+                  target: curTarget,
+                  allies: aliveHeroesNow,
+                  enemies: aliveEnemiesNow,
+                  skill,
+                  isUltimate: actionType === 'ULTIMATE',
+                });
+                consumedStacks = cond.consumedStacks;
+                const effEnemyDef =
+                  curTarget.def *
+                  Math.max(0, 1 - (curTarget.defDebuffPercent || 0) / 100) *
+                  Math.max(0, 1 - (skill.ignoreDefPct || 0) / 100);
+                const elMult = curTarget.enemyDef ? getElementalAdvantage(charDef.element, curTarget.enemyDef.element) : 1;
+                const raw =
+                  effectiveAtk *
+                  totalMult *
+                  skillScale *
+                  epiphanyUltBonusMult *
+                  cond.mult *
+                  elMult *
+                  (isCrit ? actorCritMult : 1);
+                const mitigated = Math.max(25, Math.round(raw * (100 / (100 + effEnemyDef * 0.85))));
+                let followUpDmg = 0;
+                if (skill.followUpMult && skill.followUpMult > 0) {
+                  followUpDmg = Math.max(
+                    15,
+                    Math.round(effectiveAtk * skill.followUpMult * skillScale * elMult * (100 / (100 + effEnemyDef * 0.85)))
+                  );
+                }
+                const combined = mitigated + followUpDmg;
+                const deb = applyHitDebuffsToTarget(
+                  { ...curTarget, hp: Math.max(0, curTarget.hp - combined), anim: 'DAMAGE' as const },
+                  skill,
+                  BATTLE_UNIT_ADAPTER
+                );
+                latest[tIdx] = deb.next;
+                actionTotalDmg = combined;
+                heroDamageRef.current[actor.uid] = (heroDamageRef.current[actor.uid] || 0) + combined;
+                if (isCrit || actionType === 'ULTIMATE') {
+                  triggerArenaImpact({ shake: true, flash: actionType === 'ULTIMATE' ? 'amber' : undefined });
+                }
+                soundFx.hit();
+                const resolvedVfx: VfxKind =
+                  charDef.id === 'PR-005'
+                    ? resolveOooOnHitVfxKind({
+                        action: actionType === 'ULTIMATE' ? 'ULTIMATE' : actionType === 'ACTIVE' ? 'ACTIVE' : 'BASIC',
+                        formMode: actor.formMode,
+                        isCrit,
+                        isWeak: elMult > 1,
+                        hitIndex: oooHitIdx,
+                        targetIndex: 0,
+                      })
+                    : isCrit
+                      ? 'CRIT_BURST'
+                      : vfxKind;
+                spawnVfx(target.uid, resolvedVfx);
+                const hitsTag = skill.hits && skill.hits > 1 ? ` x${skill.hits}` : '';
+                const debTag = deb.tags.length > 0 ? ` ${deb.tags[0]}` : '';
+                spawnPopup(
+                  target.uid,
+                  `${isCrit ? 'CRIT! ' : elMult > 1 ? 'WEAK! ' : ''}-${mitigated}${hitsTag}${debTag}`,
+                  isCrit ? 'crit' : 'damage'
+                );
+                if (followUpDmg > 0) {
+                  window.setTimeout(() => spawnPopup(target.uid, `VICE -${followUpDmg}`, 'damage'), 140);
+                }
+                pushLog(
+                  `${actor.name} ใช้ ${displaySkillName} ใส่ ${target.name} (-${combined.toLocaleString()}${
+                    elMult > 1 ? ' · WEAKNESS!' : ''
+                  }${deb.tags.length > 0 ? `, ${deb.tags.join(', ')}` : ''}${
+                    epiphanyUltBonusMult > 1 ? ' · EPIPHANY BURST!' : ''
+                  })`
+                );
               }
             }
           }
-        }
 
-        unitsRef.current = latest;
-        setUnits([...latest]);
+          if (skill.grantsSelfInvincibleTurns && skill.grantsSelfInvincibleTurns > 0) {
+            const aIdx = latest.findIndex((u) => u.uid === actor.uid);
+            if (aIdx !== -1 && latest[aIdx].hp > 0) {
+              const aegisShield = Math.round(latest[aIdx].maxHp * 0.35);
+              latest[aIdx] = {
+                ...latest[aIdx],
+                invincibleTurns: Math.max(latest[aIdx].invincibleTurns, skill.grantsSelfInvincibleTurns),
+                immunityTurns: Math.max(latest[aIdx].immunityTurns, 2),
+                shieldHp: Math.max(latest[aIdx].shieldHp, aegisShield),
+                maxShieldHp: Math.max(latest[aIdx].maxShieldHp, aegisShield),
+                energyRegenAmt: Math.max(latest[aIdx].energyRegenAmt, 15),
+                energyRegenTurns: Math.max(latest[aIdx].energyRegenTurns, 2),
+              };
+              spawnVfx(actor.uid, 'SHIELD');
+              spawnPopup(actor.uid, 'AEGIS · INVINCIBLE!', 'buff');
+              pushLog(`★ ${actor.name} เข้าสู่สถานะอมตะ MUTEKI + Aegis Shield (${skill.grantsSelfInvincibleTurns} เทิร์น)!`);
+            }
+          }
+
+          // Shared 31-Rider compendium utility effects
+          const heroHpBefore = new Map(latest.filter((u) => u.side === 'HERO').map((u) => [u.uid, u.hp]));
+          const util = applySkillUtilityEffects({
+            units: latest,
+            actorUid: actor.uid,
+            skill,
+            adapter: BATTLE_UNIT_ADAPTER,
+            totalDamageDealt: actionTotalDmg,
+            isSupportAction: isSupportTarget,
+            consumedStacks,
+            isUltimate: actionType === 'ULTIMATE',
+          });
+          latest = util.units;
+          if (skill.cleanseTeamDebuffs) {
+            latest = latest.map((u) => (u.side === 'HERO' && u.hp > 0 ? { ...u, breakdownTurns: 0 } : u));
+          }
+          const utilHealed = latest
+            .filter((u) => u.side === 'HERO')
+            .reduce((s, u) => s + Math.max(0, u.hp - (heroHpBefore.get(u.uid) ?? u.hp)), 0);
+          if (utilHealed > 0) {
+            heroHealRef.current[actor.uid] = (heroHealRef.current[actor.uid] || 0) + utilHealed;
+          }
+          util.popups.forEach((p) => spawnPopup(p.uid, p.text, popupKindToTone(p.kind)));
+          util.logs.forEach((l) => pushLog(l));
+          if (util.bonusApDelta !== 0) {
+            updateTeamAp(teamApRef.current + util.bonusApDelta);
+          }
+          if (util.extraTurnUid) {
+            pendingBonusTurnUidRef.current = util.extraTurnUid;
+          }
+          if (util.advanceTeamPct > 0) {
+            const reordered = reorderUidOrderAdvanceTeam(
+              turnOrderRef.current,
+              turnCursorRef.current.idx,
+              latest,
+              'HERO'
+            );
+            turnOrderRef.current = reordered;
+            setTurnOrder(reordered);
+          }
+          if (util.triggeredDropBoost) {
+            dropBoostActiveRef.current = true;
+          }
+
+          unitsRef.current = latest;
+          setUnits([...latest]);
 
         window.setTimeout(() => {
           if (battleStateRef.current !== 'FIGHTING') return;
@@ -1194,7 +1370,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
         return;
       }
 
-      const actor = { ...currentUnits[actorIdx] };
+      let actor = { ...currentUnits[actorIdx] };
       const enemyDef = actor.enemyDef!;
       const heroesAlive = currentUnits.filter((u) => u.side === 'HERO' && u.hp > 0);
       if (heroesAlive.length === 0) {
@@ -1202,12 +1378,40 @@ export const BattleView: React.FC<BattleViewProps> = ({
         return;
       }
 
-      const useSkill = actor.skillCooldown <= 0;
-      actor.skillCooldown = useSkill ? 2 : actor.skillCooldown - 1;
+      // Start-of-turn Burn tick on enemy
+      if (actor.burnTurns > 0) {
+        const burnDmg = Math.max(20, Math.round(actor.maxHp * (enemyDef.isBoss ? 0.035 : 0.07)));
+        actor.hp = Math.max(0, actor.hp - burnDmg);
+        spawnVfx(actor.uid, 'FLAME');
+        spawnPopup(actor.uid, `BURN -${burnDmg}`, 'damage');
+        pushLog(`🔥 ${actor.name} โดนดาเมจ Burn (-${burnDmg.toLocaleString()})`);
+        if (actor.hp <= 0) {
+          currentUnits[actorIdx] = actor;
+          unitsRef.current = currentUnits;
+          setUnits([...currentUnits]);
+          if (!currentUnits.some((u) => u.side === 'ENEMY' && u.hp > 0)) {
+            window.setTimeout(() => finishBattle('VICTORY'), 460);
+          } else {
+            timerRef.current = window.setTimeout(nextTurnCallback, Math.round(420 / speedRef.current));
+          }
+          return;
+        }
+      }
+
+      const wasSilenced = actor.silenceTurns > 0;
+      const effEnemyAtk = Math.round(
+        actor.atk * Math.max(0.45, 1 - (actor.atkDebuffTurns > 0 ? actor.atkDebuffPct : 0) / 100)
+      );
+      if (wasSilenced) {
+        spawnPopup(actor.uid, 'SILENCED', 'damage');
+      }
+      const useSkill = !wasSilenced && actor.skillCooldown <= 0;
+      actor.skillCooldown = useSkill ? 2 : Math.max(0, actor.skillCooldown - 1);
       if (actor.defDebuffTurns > 0) {
         actor.defDebuffTurns -= 1;
         if (actor.defDebuffTurns === 0) actor.defDebuffPercent = 0;
       }
+      actor = decayExtendedTrackers(actor);
       currentUnits[actorIdx] = actor;
 
       setUnitAnim(actor.uid, useSkill ? 'SKILL' : 'ATTACK', 600);
@@ -1226,7 +1430,9 @@ export const BattleView: React.FC<BattleViewProps> = ({
         const aliveHeroes = latest.filter((u) => u.side === 'HERO' && u.hp > 0);
         if (aliveHeroes.length === 0) return;
 
-        const target = aliveHeroes[Math.floor(Math.random() * aliveHeroes.length)];
+        const tauntingHeroes = aliveHeroes.filter((u) => u.tauntTurns > 0);
+        const targetPool = tauntingHeroes.length > 0 ? tauntingHeroes : aliveHeroes;
+        const target = targetPool[Math.floor(Math.random() * targetPool.length)];
         const tIdx = latest.findIndex((u) => u.uid === target.uid);
         if (tIdx !== -1) {
           const heroTarget = latest[tIdx];
@@ -1252,14 +1458,17 @@ export const BattleView: React.FC<BattleViewProps> = ({
               heroTarget.def *
               Math.max(0.4, 1 + (heroTarget.defBuffPercent + teamAuras.defPct - breakdownPenalty) / 100);
             const passiveDmgCut =
-              (targetProfile?.passive === 'IRON_BODY' ? 0.12 : 0) + teamAuras.dmgReductionPct / 100;
+              (targetProfile?.passive === 'IRON_BODY' ? 0.12 : 0) +
+              teamAuras.dmgReductionPct / 100 +
+              (heroTarget.dmgCutTurns > 0 ? heroTarget.dmgCutPct / 100 : 0);
             const mult = useSkill ? enemyDef.skillMultiplier : 1.0;
-            const raw = actor.atk * mult;
+            const raw = effEnemyAtk * mult;
             const dmg = Math.max(
               18,
-              Math.round(raw * (100 / (100 + effDef * 0.9)) * Math.max(0.55, 1 - passiveDmgCut))
+              Math.round(raw * (100 / (100 + effDef * 0.9)) * Math.max(0.35, 1 - passiveDmgCut))
             );
             const shieldResult = applyShieldDamageAbsorption(heroTarget.shieldHp, dmg);
+            const gaugeGuardBonusEn = heroTarget.gaugeGuard && shieldResult.absorbed > 0 ? 10 : 0;
             let nextHp = Math.max(0, heroTarget.hp - shieldResult.remainingDmg);
             const immunityStressFactor = heroTarget.immunityTurns > 0 ? 0.45 : 1;
             const stressGain = Math.round(
@@ -1270,7 +1479,8 @@ export const BattleView: React.FC<BattleViewProps> = ({
               ...heroTarget,
               hp: nextHp,
               shieldHp: shieldResult.nextShieldHp,
-              energy: Math.min(100, heroTarget.energy + (shieldResult.absorbed > 0 ? 22 : 15)),
+              gaugeGuard: shieldResult.nextShieldHp > 0 ? heroTarget.gaugeGuard : false,
+              energy: Math.min(100, heroTarget.energy + (shieldResult.absorbed > 0 ? 22 : 15) + gaugeGuardBonusEn),
               stress: Math.min(100, heroTarget.stress + stressGain),
               anim: 'DAMAGE',
             };
@@ -1278,7 +1488,11 @@ export const BattleView: React.FC<BattleViewProps> = ({
             soundFx.hit();
             if (shieldResult.absorbed > 0 && shieldResult.remainingDmg === 0) {
               spawnVfx(heroTarget.uid, 'SHIELD');
-              spawnPopup(heroTarget.uid, `SHIELD -${shieldResult.absorbed}`, 'buff');
+              spawnPopup(
+                heroTarget.uid,
+                gaugeGuardBonusEn > 0 ? `GUARD -${shieldResult.absorbed} +10 EN` : `SHIELD -${shieldResult.absorbed}`,
+                'buff'
+              );
               pushLog(`${heroTarget.name} ใช้ Shield ดูดซับดาเมจ -${shieldResult.absorbed} เต็มจำนวน!`);
             } else {
               spawnVfx(heroTarget.uid, useSkill ? getElementVfxKind(enemyDef.element, enemyDef.isBoss) : 'SLASH');
@@ -1290,6 +1504,22 @@ export const BattleView: React.FC<BattleViewProps> = ({
                 'damage'
               );
               pushLog(`${actor.name} โจมตี ${heroTarget.name} (-${shieldResult.remainingDmg}, Stress +${stressGain}%)`);
+            }
+
+            // Extra Life buff (Ghost Ultimate)
+            if (nextHp === 0 && updatedHero.extraLife) {
+              const reviveHp = Math.max(60, Math.round(updatedHero.maxHp * 0.4));
+              nextHp = reviveHp;
+              updatedHero = {
+                ...updatedHero,
+                hp: reviveHp,
+                extraLife: false,
+                immunityTurns: Math.max(updatedHero.immunityTurns, 1),
+              };
+              soundFx.buff('sfx');
+              spawnVfx(heroTarget.uid, 'SHIELD');
+              spawnPopup(heroTarget.uid, `EXTRA LIFE +${reviveHp}!`, 'heal');
+              pushLog(`✦ EXTRA LIFE: ${heroTarget.name} รอดตายและคืนชีพ (+${reviveHp} HP)!`);
             }
 
             // Passive 1: Auto-Revive (FINAL_FORM_REVIVE)
@@ -1317,16 +1547,25 @@ export const BattleView: React.FC<BattleViewProps> = ({
               spawnPopup(heroTarget.uid, 'IMMUNITY GUARD!', 'buff');
             }
 
-            // Passive 2: Rider Counter (RIDER_COUNTER)
             const aIdx = latest.findIndex((u) => u.uid === actor.uid);
-            if (
-              nextHp > 0 &&
-              targetProfile?.passive === 'RIDER_COUNTER' &&
-              aIdx !== -1 &&
-              latest[aIdx].hp > 0 &&
-              Math.random() < 0.35
-            ) {
-              const counterDmg = Math.max(30, Math.round(updatedHero.atk * 0.55));
+
+            // Reflect Barrier (Mao Prism Barrier)
+            if (heroTarget.reflectTurns > 0 && heroTarget.reflectPct > 0 && dmg > 0 && aIdx !== -1 && latest[aIdx].hp > 0) {
+              const reflectDmg = Math.max(15, Math.round((dmg * heroTarget.reflectPct) / 100));
+              latest[aIdx] = {
+                ...latest[aIdx],
+                hp: Math.max(0, latest[aIdx].hp - reflectDmg),
+                anim: 'DAMAGE',
+              };
+              heroDamageRef.current[heroTarget.uid] = (heroDamageRef.current[heroTarget.uid] || 0) + reflectDmg;
+              spawnPopup(actor.uid, `REFLECT -${reflectDmg}`, 'damage');
+            }
+
+            // Counter Stance (Kabuto Ult guaranteed) or Passive Rider Counter (35%)
+            const guaranteedCounter = updatedHero.counterTurns > 0;
+            const passiveCounter = !guaranteedCounter && targetProfile?.passive === 'RIDER_COUNTER' && Math.random() < 0.35;
+            if (nextHp > 0 && (guaranteedCounter || passiveCounter) && aIdx !== -1 && latest[aIdx].hp > 0) {
+              const counterDmg = Math.max(30, Math.round(updatedHero.atk * (guaranteedCounter ? 1.0 : 0.55)));
               latest[aIdx] = {
                 ...latest[aIdx],
                 hp: Math.max(0, latest[aIdx].hp - counterDmg),
@@ -1335,7 +1574,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
               heroDamageRef.current[heroTarget.uid] = (heroDamageRef.current[heroTarget.uid] || 0) + counterDmg;
               spawnVfx(actor.uid, heroTarget.charDef?.id === 'PR-005' ? 'OOO_TORA_CLAW' : 'SLASH');
               spawnPopup(actor.uid, `COUNTER -${counterDmg}`, 'crit');
-              pushLog(`⚡ PASSIVE COUNTER: ${heroTarget.name} สวนกลับ ${actor.name} (-${counterDmg})!`);
+              pushLog(`⚡ ${guaranteedCounter ? 'COUNTER' : 'PASSIVE COUNTER'}: ${heroTarget.name} สวนกลับ ${actor.name} (-${counterDmg})!`);
             }
 
             latest[tIdx] = updatedHero;
@@ -1348,13 +1587,16 @@ export const BattleView: React.FC<BattleViewProps> = ({
         window.setTimeout(() => {
           if (battleStateRef.current !== 'FIGHTING') return;
           unitsRef.current = unitsRef.current.map((u) =>
-            u.side === 'HERO' && u.anim === 'DAMAGE' && u.hp > 0 ? { ...u, anim: 'IDLE' } : u
+            u.anim === 'DAMAGE' && u.hp > 0 ? { ...u, anim: 'IDLE' } : u
           );
           setUnits([...unitsRef.current]);
         }, 440);
 
+        const remainingEnemies = latest.filter((u) => u.side === 'ENEMY' && u.hp > 0);
         const remainingHeroes = latest.filter((u) => u.side === 'HERO' && u.hp > 0);
-        if (remainingHeroes.length === 0) {
+        if (remainingEnemies.length === 0) {
+          window.setTimeout(() => finishBattle('VICTORY'), 520);
+        } else if (remainingHeroes.length === 0) {
           window.setTimeout(() => finishBattle('DEFEAT'), 520);
         }
       }, 220);
@@ -1363,7 +1605,10 @@ export const BattleView: React.FC<BattleViewProps> = ({
       setUnits([...currentUnits]);
 
       timerRef.current = window.setTimeout(() => {
-        if (unitsRef.current.some((u) => u.side === 'HERO' && u.hp > 0)) {
+        if (
+          unitsRef.current.some((u) => u.side === 'HERO' && u.hp > 0) &&
+          unitsRef.current.some((u) => u.side === 'ENEMY' && u.hp > 0)
+        ) {
           nextTurnCallback();
         }
       }, Math.round(840 / speedRef.current));
@@ -1372,9 +1617,13 @@ export const BattleView: React.FC<BattleViewProps> = ({
   );
 
   const chooseAutoAction = useCallback((hero: BattleUnit): HeroActionType => {
+    if (hero.silenceTurns > 0) return 'BASIC';
     if (hero.energy >= 100) return 'ULTIMATE';
     if (hero.stress >= 82 && teamApRef.current >= 1) return 'GUARD';
-    if (hero.skillCooldown <= 0 && teamApRef.current >= 1) return 'ACTIVE';
+    const activeCost = hero.charDef
+      ? getActiveSkillApCost(getEffectiveSkills(hero.charDef, hero.formMode || 'BASE').activeSkill)
+      : 1;
+    if (hero.skillCooldown <= 0 && teamApRef.current >= activeCost) return 'ACTIVE';
     return 'BASIC';
   }, []);
 
@@ -1386,7 +1635,36 @@ export const BattleView: React.FC<BattleViewProps> = ({
         turnCursorRef.current = { idx, round: currentRound };
         return;
       }
-      const order = turnOrderRef.current;
+
+      // Execute pending bonus / extra turn (Faiz Accel Mode, Zi-O Clock Reset) without shifting index
+      if (pendingBonusTurnUidRef.current) {
+        const bonusUid = pendingBonusTurnUidRef.current;
+        pendingBonusTurnUidRef.current = null;
+        const bonusUnit = unitsRef.current.find((u) => u.uid === bonusUid && u.hp > 0);
+        if (bonusUnit) {
+          const resumeRegular = () => stepTurn(idx, currentRound);
+          const bonusOrderIdx = turnOrderRef.current.indexOf(bonusUid);
+          if (bonusOrderIdx >= 0) setActiveTurnIdx(bonusOrderIdx);
+          if (bonusUnit.side === 'HERO') {
+            if (autoBattleRef.current) {
+              const action = chooseAutoAction(bonusUnit);
+              timerRef.current = window.setTimeout(() => {
+                executeHeroAction(bonusUnit.uid, action, resumeRegular);
+              }, Math.round(280 / speedRef.current));
+            } else {
+              manualAdvanceRef.current = resumeRegular;
+              setWaitingManualHeroUid(bonusUnit.uid);
+            }
+          } else {
+            timerRef.current = window.setTimeout(() => {
+              executeEnemyTurn(bonusUnit.uid, resumeRegular);
+            }, Math.round(280 / speedRef.current));
+          }
+          return;
+        }
+      }
+
+      let order = turnOrderRef.current;
       if (order.length === 0) return;
 
       let nextIdx = idx;
@@ -1397,6 +1675,15 @@ export const BattleView: React.FC<BattleViewProps> = ({
         if (nextIdx >= order.length) {
           nextIdx = 0;
           nextRound += 1;
+          // Live SPD re-sort at the start of a new round
+          const resorted = [...unitsRef.current]
+            .filter((u) => u.hp > 0)
+            .sort((a, b) => getEffectiveUnitSpd(b) - getEffectiveUnitSpd(a))
+            .map((u) => u.uid);
+          if (resorted.length === 0) return;
+          order = resorted;
+          turnOrderRef.current = resorted;
+          setTurnOrder(resorted);
         }
         const uid = order[nextIdx];
         const candidate = unitsRef.current.find((u) => u.uid === uid && u.hp > 0);
@@ -1410,7 +1697,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
       if (!foundUnit) return;
 
       if (nextRound > currentRound) {
-        updateTeamAp(MAX_TEAM_AP);
+        updateTeamAp(Math.min(MAX_TEAM_AP, Math.max(START_TEAM_AP, teamApRef.current + 2)));
         let scoutTriggered = false;
         unitsRef.current = unitsRef.current.map((u) => {
           if (u.side === 'HERO' && u.hp > 0 && u.charDef?.id === 'PR-L01') {
@@ -1421,7 +1708,11 @@ export const BattleView: React.FC<BattleViewProps> = ({
           return u;
         });
         if (scoutTriggered) setUnits([...unitsRef.current]);
-        pushLog(`◆ Wave ${nextRound}: รีฟิล Team AP เต็ม (3/3)${scoutTriggered ? ' · Dream Scout +10 Energy' : ''}`);
+        pushLog(
+          `◆ Wave ${nextRound}: Team AP (${teamApRef.current}/${MAX_TEAM_AP})${
+            scoutTriggered ? ' · Dream Scout +10 Energy' : ''
+          }`
+        );
       }
 
       setActiveTurnIdx(nextIdx);
@@ -1437,6 +1728,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
             executeHeroAction(foundUnit!.uid, action, advance);
           }, Math.round(320 / speedRef.current));
         } else {
+          manualAdvanceRef.current = advance;
           setWaitingManualHeroUid(foundUnit.uid);
         }
       } else {
@@ -1445,7 +1737,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
         }, Math.round(320 / speedRef.current));
       }
     },
-    [chooseAutoAction, executeEnemyTurn, executeHeroAction, pushLog, updateTeamAp]
+    [chooseAutoAction, executeEnemyTurn, executeHeroAction, pushLog, spawnPopup, updateTeamAp]
   );
 
   const startStageBattle = useCallback(
@@ -1455,15 +1747,18 @@ export const BattleView: React.FC<BattleViewProps> = ({
         timerRef.current = null;
       }
       const fresh = buildInitialUnits(targetStage);
-      const order = [...fresh].sort((a, b) => b.spd - a.spd).map((u) => u.uid);
+      const order = [...fresh].sort((a, b) => getEffectiveUnitSpd(b) - getEffectiveUnitSpd(a)).map((u) => u.uid);
       unitsRef.current = fresh;
       turnOrderRef.current = order;
       setUnits(fresh);
       setTurnOrder(order);
       setActiveTurnIdx(0);
       setRoundNum(1);
-      updateTeamAp(MAX_TEAM_AP);
+      updateTeamAp(START_TEAM_AP);
       turnCursorRef.current = { idx: 0, round: 1 };
+      pendingBonusTurnUidRef.current = null;
+      manualAdvanceRef.current = null;
+      dropBoostActiveRef.current = false;
       heroDamageRef.current = {};
       heroHealRef.current = {};
       ultAudioUsedInStageRef.current = false;
@@ -1684,7 +1979,8 @@ export const BattleView: React.FC<BattleViewProps> = ({
     if (!waitingManualHeroUid) return;
     const heroUid = waitingManualHeroUid;
     setWaitingManualHeroUid(null);
-    const advance = () => stepTurn(activeTurnIdx + 1, roundNum);
+    const advance = manualAdvanceRef.current ?? (() => stepTurn(activeTurnIdx + 1, roundNum));
+    manualAdvanceRef.current = null;
     executeHeroAction(heroUid, action, advance);
   };
 
@@ -1694,7 +1990,9 @@ export const BattleView: React.FC<BattleViewProps> = ({
       if (hero) {
         const action = chooseAutoAction(hero);
         setWaitingManualHeroUid(null);
-        executeHeroAction(hero.uid, action, () => stepTurn(activeTurnIdx + 1, roundNum));
+        const advance = manualAdvanceRef.current ?? (() => stepTurn(activeTurnIdx + 1, roundNum));
+        manualAdvanceRef.current = null;
+        executeHeroAction(hero.uid, action, advance);
       }
     }
   }, [autoBattle, waitingManualHeroUid, battleState, isPaused, effectiveOverlayOpen, chooseAutoAction, executeHeroAction, stepTurn, activeTurnIdx, roundNum]);
@@ -1703,7 +2001,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
   const enemiesList = units.filter((u) => u.side === 'ENEMY');
   const unlockedCount = Object.values(save.heroes).filter((h) => h.unlocked).length;
   const waitingHero = waitingManualHeroUid ? units.find((u) => u.uid === waitingManualHeroUid) : null;
-  const activeUid = turnOrder[activeTurnIdx];
+  const activeUid = waitingManualHeroUid ?? turnOrder[activeTurnIdx];
   const bossFloorsLeft = playingFloor % 3 === 0 ? 0 : 3 - (playingFloor % 3);
 
   return (
@@ -1794,7 +2092,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
               </div>
               <div className="flex items-center gap-1 px-1.5 py-0.5 bg-[#090C18] border border-cyan-500/40 shrink-0">
                 <span className="text-[9px] font-mono font-bold text-cyan-300">AP</span>
-                {[1, 2, 3].map((pip) => (
+                {Array.from({ length: MAX_TEAM_AP }, (_, i) => i + 1).map((pip) => (
                   <span
                     key={pip}
                     className={`w-2 h-2 rotate-45 border ${
@@ -2270,6 +2568,9 @@ export const BattleView: React.FC<BattleViewProps> = ({
           isFinal && waitingFormDef ? waitingFormDef.enhancedSkillName : waitingSkills.activeSkill.name;
         const ultimateSkillLabel =
           isFinal && waitingFormDef ? waitingFormDef.enhancedUltimateName : waitingSkills.ultimateSkill.name;
+        const activeApCost = getActiveSkillApCost(waitingSkills.activeSkill);
+        const basicApGain = getBasicSkillApGain(waitingSkills.basicSkill);
+        const isSilenced = waitingHero.silenceTurns > 0;
 
         return (
         <div className="absolute top-1 left-[66px] right-3 z-30 mx-auto max-w-2xl bg-[#0D1120]/95 border border-[#D9B675]/75 shadow-[0_8px_28px_rgba(0,0,0,0.9)] p-2">
@@ -2310,7 +2611,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
             >
               <div className="flex items-center justify-between gap-1">
                 <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">
-                  +1 AP
+                  +{basicApGain} AP
                 </span>
                 <Swords className="w-3.5 h-3.5 text-slate-300 group-hover:text-cyan-300" />
               </div>
@@ -2324,25 +2625,33 @@ export const BattleView: React.FC<BattleViewProps> = ({
               </div>
             </button>
 
-            {/* Card 2: Active Skill (-1 AP) */}
+            {/* Card 2: Active Skill (1–2 AP) */}
             <button
-              disabled={waitingHero.skillCooldown > 0 || teamAp < 1}
+              disabled={waitingHero.skillCooldown > 0 || teamAp < activeApCost || isSilenced}
               onClick={() => handleManualAction('ACTIVE')}
               className="group bg-[#142038] hover:bg-[#1A2D4F] disabled:opacity-40 border border-sky-500/60 hover:border-sky-300 p-2 text-left transition-all cursor-pointer flex flex-col justify-between min-h-[68px]"
             >
               <div className="flex items-center justify-between gap-1">
-                <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 bg-sky-500/20 text-sky-300 border border-sky-400/50">
-                  1 AP
+                <span
+                  className={`text-[9px] font-mono font-bold px-1.5 py-0.5 border ${
+                    activeApCost >= 2
+                      ? 'bg-amber-500/25 text-amber-200 border-amber-400/60'
+                      : 'bg-sky-500/20 text-sky-300 border-sky-400/50'
+                  }`}
+                >
+                  {activeApCost} AP
                 </span>
                 <Shield className="w-3.5 h-3.5 text-sky-300" />
               </div>
               <div className="mt-1">
                 <div className="text-xs font-bold text-white truncate">
-                  {waitingHero.skillCooldown > 0
-                    ? `CD ${waitingHero.skillCooldown}T`
-                    : teamAp < 1
-                      ? 'Low AP'
-                      : activeSkillLabel}
+                  {isSilenced
+                    ? 'Silenced'
+                    : waitingHero.skillCooldown > 0
+                      ? `CD ${waitingHero.skillCooldown}T`
+                      : teamAp < activeApCost
+                        ? 'Low AP'
+                        : activeSkillLabel}
                 </div>
                 <div className="text-[10px] font-mono text-sky-200/80">
                   +{waitingSkills.activeSkill.energyGain ?? 35} Energy
@@ -2375,13 +2684,15 @@ export const BattleView: React.FC<BattleViewProps> = ({
 
             {/* Card 4: Ego Ultimate (0 AP, 100 Energy) */}
             <button
-              disabled={waitingHero.energy < 100}
+              disabled={waitingHero.energy < 100 || isSilenced}
               onClick={() => handleManualAction('ULTIMATE')}
               className="group bg-[#2A1C12] hover:bg-[#3B2614] disabled:opacity-40 border border-[#D9B675] p-2 text-left transition-all cursor-pointer flex flex-col justify-between min-h-[68px]"
             >
               <div className="flex items-center justify-between gap-1">
                 <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 bg-amber-400 text-[#0B0D18]">
-                  0 AP · EGO
+                  {(waitingSkills.ultimateSkill.apDelta ?? 0) > 0
+                    ? `+${waitingSkills.ultimateSkill.apDelta} AP · EGO`
+                    : '0 AP · EGO'}
                 </span>
                 <Zap className="w-3.5 h-3.5 text-amber-300" />
               </div>
@@ -2430,6 +2741,15 @@ export const BattleView: React.FC<BattleViewProps> = ({
               invincibleTurns: hero.invincibleTurns,
               reviveUsed: hero.reviveUsed,
               teamAuraIds,
+              dmgCutPct: hero.dmgCutPct,
+              dmgCutTurns: hero.dmgCutTurns,
+              reflectPct: hero.reflectPct,
+              reflectTurns: hero.reflectTurns,
+              tauntTurns: hero.tauntTurns,
+              counterTurns: hero.counterTurns,
+              gaugeGuard: hero.gaugeGuard,
+              extraLife: hero.extraLife,
+              stackCount: hero.stackCount,
             });
 
             return (
@@ -2698,6 +3018,15 @@ export const BattleView: React.FC<BattleViewProps> = ({
             invincibleTurns: inspectedUnit.invincibleTurns,
             reviveUsed: inspectedUnit.reviveUsed,
             teamAuraIds,
+            dmgCutPct: inspectedUnit.dmgCutPct,
+            dmgCutTurns: inspectedUnit.dmgCutTurns,
+            reflectPct: inspectedUnit.reflectPct,
+            reflectTurns: inspectedUnit.reflectTurns,
+            tauntTurns: inspectedUnit.tauntTurns,
+            counterTurns: inspectedUnit.counterTurns,
+            gaugeGuard: inspectedUnit.gaugeGuard,
+            extraLife: inspectedUnit.extraLife,
+            stackCount: inspectedUnit.stackCount,
           }),
         };
         return (

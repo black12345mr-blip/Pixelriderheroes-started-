@@ -23,9 +23,23 @@ import {
   applyShieldDamageAbsorption,
   buildUnitActiveBuffBadges,
   computeTeamAuraSummary,
+  getActiveSkillApCost,
+  getBasicSkillApGain,
+  getEffectiveUnitSpd,
   INITIAL_BUFF_TRACKERS,
+  MAX_TEAM_AP,
+  START_TEAM_AP,
   UnitBuffTrackers,
 } from '../utils/combatBuffEngine';
+import {
+  applyHitDebuffsToTarget,
+  applySkillUtilityEffects,
+  CombatStatAdapter,
+  computeConditionalDamageMult,
+  decayExtendedTrackers,
+  popupKindToTone,
+  reorderUidOrderAdvanceTeam,
+} from '../utils/skillEffectResolver';
 
 export interface RivalRiderEnemy {
   uid: string;
@@ -90,6 +104,15 @@ interface CombatUnit extends UnitBuffTrackers {
   anim: AnimState;
 }
 
+const MODE_UNIT_ADAPTER: CombatStatAdapter<CombatUnit> = {
+  getAtkBuffPct: (u) => u.atkBuffPct,
+  setAtkBuff: (u, pct, turns) => ({ ...u, atkBuffPct: pct, atkBuffTurns: turns }),
+  getDefBuffPct: (u) => u.defBuffPct,
+  setDefBuff: (u, pct, turns) => ({ ...u, defBuffPct: pct, defBuffTurns: turns }),
+  getDefDebuffPct: (u) => u.defDebuffPct,
+  setDefDebuff: (u, pct, turns) => ({ ...u, defDebuffPct: pct, defDebuffTurns: turns }),
+};
+
 interface PopupMsg {
   id: string;
   uid: string;
@@ -145,7 +168,7 @@ export const ModeBattleModal: React.FC<{
   const [autoBattle, setAutoBattle] = useState(true);
   const [isPaused, setIsPaused] = useState(false);
   const [speedMult, setSpeedMult] = useState<1 | 2>(1);
-  const [teamAp, setTeamAp] = useState(3);
+  const [teamAp, setTeamAp] = useState(START_TEAM_AP);
   const [roundNum, setRoundNum] = useState(1);
   const [damageDealt, setDamageDealt] = useState(0);
   const [outcome, setOutcome] = useState<'FIGHTING' | 'VICTORY' | 'DEFEAT'>('FIGHTING');
@@ -191,13 +214,15 @@ export const ModeBattleModal: React.FC<{
   const orderRef = useRef<string[]>([]);
   const cursorRef = useRef(0);
   const roundRef = useRef(1);
-  const apRef = useRef(3);
+  const apRef = useRef(START_TEAM_AP);
   const damageRef = useRef(0);
   const outcomeRef = useRef<'FIGHTING' | 'VICTORY' | 'DEFEAT'>('FIGHTING');
   const autoRef = useRef(autoBattle);
   const pausedRef = useRef(isPaused);
   const speedRef = useRef(speedMult);
   const timerRef = useRef<number | null>(null);
+  const pendingBonusTurnUidRef = useRef<string | null>(null);
+  const manualAdvanceRef = useRef<(() => void) | null>(null);
   const heroDmgRef = useRef<Record<string, number>>({});
   const ultAudioUsedInStageRef = useRef(false);
   const oooHitCountRef = useRef<Record<string, number>>({});
@@ -378,6 +403,8 @@ export const ModeBattleModal: React.FC<{
   const finishBattle = useCallback((res: 'VICTORY' | 'DEFEAT') => {
     outcomeRef.current = res;
     setOutcome(res);
+    pendingBonusTurnUidRef.current = null;
+    manualAdvanceRef.current = null;
     setActiveUid(null);
     setWaitingHeroUid(null);
     setUltimateCutscene(null);
@@ -417,37 +444,74 @@ export const ModeBattleModal: React.FC<{
         next();
         return;
       }
-      const actor = all[idx];
+      const actor = { ...all[idx] };
       const char = actor.charDef!;
       const prog = save.heroes[char.id];
+      const effSkills = getEffectiveSkills(char, actor.formMode || 'BASE');
+      const activeApCost = getActiveSkillApCost(effSkills.activeSkill);
+      const isSilenced = actor.silenceTurns > 0;
+
+      let resolvedAction: ActionKind = action;
+      if (isSilenced && (resolvedAction === 'ACTIVE' || resolvedAction === 'ULTIMATE')) {
+        resolvedAction = 'BASIC';
+        spawnPopup(actor.uid, 'SILENCED', 'damage');
+      }
+      if (resolvedAction === 'ACTIVE' && apRef.current < activeApCost) {
+        resolvedAction = 'BASIC';
+      }
+
+      // Start-of-turn Burn tick on hero
+      if (actor.burnTurns > 0) {
+        const burnDmg = Math.max(15, Math.round(actor.maxHp * 0.05));
+        actor.hp = Math.max(0, actor.hp - burnDmg);
+        spawnPopup(actor.uid, `BURN -${burnDmg}`, 'damage');
+        if (actor.hp <= 0) {
+          const deadUnits = all.map((u, i) => (i === idx ? actor : { ...u }));
+          unitsRef.current = deadUnits;
+          setUnits(deadUnits);
+          pushLog(`🔥 ${actor.name} พ่ายแพ้จากสถานะ Burn!`);
+          if (!deadUnits.some((u) => u.side === 'HERO' && u.hp > 0)) {
+            window.setTimeout(() => finishBattle('DEFEAT'), 360);
+          } else {
+            timerRef.current = window.setTimeout(next, Math.round(320 / speedRef.current));
+          }
+          return;
+        }
+      }
+
       const teamAuras = computeTeamAuraSummary(all.filter((u) => u.side === 'HERO' && u.hp > 0));
       const skillScale = 1 + ((prog?.skillLevel || 1) - 1) * 0.08;
-      const atkBonus = 1 + (actor.atkBuffPct + teamAuras.atkPct + (actor.epiphanyTurns > 0 ? 30 : 0)) / 100;
+      const atkDebuffPct = actor.atkDebuffTurns > 0 ? actor.atkDebuffPct : 0;
+      const atkBonus = Math.max(
+        0.4,
+        1 + (actor.atkBuffPct + teamAuras.atkPct + (actor.epiphanyTurns > 0 ? 30 : 0) - atkDebuffPct) / 100
+      );
       const effAtk = actor.atk * atkBonus;
-      const effSkills = getEffectiveSkills(char, actor.formMode || 'BASE');
-      const passiveCritAdd =
-        (char.id === 'PR-020M' ? 0.15 : 0) +
-        (actor.critBuffTurns > 0 ? actor.critBuffPct / 100 : 0) +
-        teamAuras.critPct / 100;
-      const critChance = Math.min(0.95, (actor.critRatePct ?? 16) / 100 + blessingTotals.critPct / 100 + passiveCritAdd);
-      const critMult = ((actor.critDmgPct ?? 150) + teamAuras.critDmgPct) / 100;
 
       const skill =
-        action === 'ULTIMATE'
+        resolvedAction === 'ULTIMATE'
           ? effSkills.ultimateSkill
-          : action === 'ACTIVE'
+          : resolvedAction === 'ACTIVE'
             ? effSkills.activeSkill
             : effSkills.basicSkill;
 
+      const passiveCritAdd =
+        (char.id === 'PR-020M' ? 0.15 : 0) +
+        (actor.critBuffTurns > 0 ? actor.critBuffPct / 100 : 0) +
+        teamAuras.critPct / 100 +
+        (skill.bonusCritRatePct ?? 0) / 100;
+      const critChance = Math.min(0.95, (actor.critRatePct ?? 16) / 100 + blessingTotals.critPct / 100 + passiveCritAdd);
+      const critMult = ((actor.critDmgPct ?? 150) + teamAuras.critDmgPct) / 100;
+
       const formDef = actor.formMode === 'FINAL' ? getRiderFormDef(char.id) : null;
       const displaySkillName =
-        formDef && action === 'ULTIMATE'
+        formDef && resolvedAction === 'ULTIMATE'
           ? formDef.enhancedUltimateName
-          : formDef && action === 'ACTIVE'
+          : formDef && resolvedAction === 'ACTIVE'
             ? formDef.enhancedSkillName
             : skill.name;
       const formUltMult =
-        formDef && action === 'ULTIMATE' ? 1 + formDef.enhancedUltimateMultBonus : 1;
+        formDef && resolvedAction === 'ULTIMATE' ? 1 + formDef.enhancedUltimateMultBonus : 1;
 
       const spdScale = speedRef.current;
       const isOffensiveSkill = skill.target === 'ALL_ENEMIES' || skill.target === 'SINGLE_ENEMY';
@@ -463,13 +527,13 @@ export const ModeBattleModal: React.FC<{
       }
 
       // GUARD immediate path
-      if (action === 'GUARD') {
+      if (resolvedAction === 'GUARD') {
         soundFx.buff('sfx');
-        apRef.current = Math.min(3, apRef.current + 1);
+        apRef.current = Math.min(MAX_TEAM_AP, apRef.current + 1);
         setTeamAp(apRef.current);
         const guardShield = Math.round(actor.maxHp * 0.14);
-        const nextUnits = all.map((u) => ({ ...u }));
-        nextUnits[idx] = {
+        const nextUnits = all.map((u, i) => (i === idx ? { ...actor } : { ...u }));
+        let updatedGuard = {
           ...nextUnits[idx],
           hp: Math.min(nextUnits[idx].maxHp, nextUnits[idx].hp + startTurnHeal),
           energy: Math.min(
@@ -489,13 +553,17 @@ export const ModeBattleModal: React.FC<{
           energyRegenTurns: Math.max(0, nextUnits[idx].energyRegenTurns - 1),
           immunityTurns: Math.max(0, nextUnits[idx].immunityTurns - 1),
           invincibleTurns: Math.max(0, nextUnits[idx].invincibleTurns - 1),
+          defDebuffTurns: Math.max(0, nextUnits[idx].defDebuffTurns - 1),
           skillCooldown: Math.max(0, nextUnits[idx].skillCooldown - 1),
         };
-        if (nextUnits[idx].atkBuffTurns === 0) nextUnits[idx].atkBuffPct = 0;
-        if (nextUnits[idx].spdBuffTurns === 0) nextUnits[idx].spdBuffPct = 0;
-        if (nextUnits[idx].critBuffTurns === 0) nextUnits[idx].critBuffPct = 0;
-        if (nextUnits[idx].regenTurns === 0) nextUnits[idx].regenPct = 0;
-        if (nextUnits[idx].energyRegenTurns === 0) nextUnits[idx].energyRegenAmt = 0;
+        if (updatedGuard.atkBuffTurns === 0) updatedGuard.atkBuffPct = 0;
+        if (updatedGuard.spdBuffTurns === 0) updatedGuard.spdBuffPct = 0;
+        if (updatedGuard.critBuffTurns === 0) updatedGuard.critBuffPct = 0;
+        if (updatedGuard.regenTurns === 0) updatedGuard.regenPct = 0;
+        if (updatedGuard.energyRegenTurns === 0) updatedGuard.energyRegenAmt = 0;
+        if (updatedGuard.defDebuffTurns === 0) updatedGuard.defDebuffPct = 0;
+        updatedGuard = decayExtendedTrackers(updatedGuard);
+        nextUnits[idx] = updatedGuard;
         unitsRef.current = nextUnits;
         setUnitAnim(actor.uid, 'SKILL', Math.round(520 / spdScale));
         spawnPopup(actor.uid, `SHLD+${guardShield} · +1 AP`, 'buff');
@@ -510,26 +578,30 @@ export const ModeBattleModal: React.FC<{
       }
 
       // Prepare actor AP / Energy / Cooldowns
-      const preUnits = all.map((u) => ({ ...u }));
+      const preUnits = all.map((u, i) => (i === idx ? { ...actor } : { ...u }));
       if (startTurnHeal > 0) {
         preUnits[idx].hp = Math.min(preUnits[idx].maxHp, preUnits[idx].hp + startTurnHeal);
       }
       if (preUnits[idx].energyRegenTurns > 0) {
         preUnits[idx].energy = Math.min(100, preUnits[idx].energy + preUnits[idx].energyRegenAmt);
       }
-      if (action === 'BASIC') {
-        apRef.current = Math.min(3, apRef.current + 1);
-        preUnits[idx].energy = Math.min(100, preUnits[idx].energy + 25);
-      } else if (action === 'ACTIVE') {
-        apRef.current = Math.max(0, apRef.current - 1);
-        preUnits[idx].energy = Math.min(100, preUnits[idx].energy + 20);
+      if (resolvedAction === 'BASIC') {
+        apRef.current = Math.min(MAX_TEAM_AP, apRef.current + getBasicSkillApGain(skill));
+        preUnits[idx].energy = Math.min(100, preUnits[idx].energy + (skill.energyGain ?? 25));
+      } else if (resolvedAction === 'ACTIVE') {
+        apRef.current = Math.max(0, apRef.current - activeApCost);
+        preUnits[idx].energy = Math.min(100, preUnits[idx].energy + (skill.energyGain ?? 35));
         preUnits[idx].skillCooldown = 1;
       } else {
         preUnits[idx].energy = 0;
+        if ((skill.apDelta ?? 0) > 0) {
+          apRef.current = Math.min(MAX_TEAM_AP, apRef.current + skill.apDelta!);
+          spawnPopup(actor.uid, `+${skill.apDelta} AP`, 'buff');
+        }
       }
       setTeamAp(apRef.current);
 
-      preUnits[idx] = {
+      let decayed = {
         ...preUnits[idx],
         stress: Math.max(0, preUnits[idx].stress - teamAuras.stressCalmPct),
         epiphanyTurns: Math.max(0, preUnits[idx].epiphanyTurns - 1),
@@ -541,24 +613,28 @@ export const ModeBattleModal: React.FC<{
         energyRegenTurns: Math.max(0, preUnits[idx].energyRegenTurns - 1),
         immunityTurns: Math.max(0, preUnits[idx].immunityTurns - 1),
         invincibleTurns: Math.max(0, preUnits[idx].invincibleTurns - 1),
+        defDebuffTurns: Math.max(0, preUnits[idx].defDebuffTurns - 1),
       };
-      if (preUnits[idx].atkBuffTurns === 0) preUnits[idx].atkBuffPct = 0;
-      if (preUnits[idx].defBuffTurns === 0) preUnits[idx].defBuffPct = 0;
-      if (preUnits[idx].spdBuffTurns === 0) preUnits[idx].spdBuffPct = 0;
-      if (preUnits[idx].critBuffTurns === 0) preUnits[idx].critBuffPct = 0;
-      if (preUnits[idx].regenTurns === 0) preUnits[idx].regenPct = 0;
-      if (preUnits[idx].energyRegenTurns === 0) preUnits[idx].energyRegenAmt = 0;
-      if (action !== 'ACTIVE') {
-        preUnits[idx].skillCooldown = Math.max(0, preUnits[idx].skillCooldown - 1);
+      if (decayed.atkBuffTurns === 0) decayed.atkBuffPct = 0;
+      if (decayed.defBuffTurns === 0) decayed.defBuffPct = 0;
+      if (decayed.spdBuffTurns === 0) decayed.spdBuffPct = 0;
+      if (decayed.critBuffTurns === 0) decayed.critBuffPct = 0;
+      if (decayed.regenTurns === 0) decayed.regenPct = 0;
+      if (decayed.energyRegenTurns === 0) decayed.energyRegenAmt = 0;
+      if (decayed.defDebuffTurns === 0) decayed.defDebuffPct = 0;
+      if (resolvedAction !== 'ACTIVE') {
+        decayed.skillCooldown = Math.max(0, decayed.skillCooldown - 1);
       }
+      decayed = decayExtendedTrackers(decayed);
+      preUnits[idx] = decayed;
       unitsRef.current = preUnits;
 
-      const isCinematicUlt = action === 'ULTIMATE' && hasCinematicUltimate(char.id);
+      const isCinematicUlt = resolvedAction === 'ULTIMATE' && hasCinematicUltimate(char.id);
       const allowUltAudio =
-        action === 'ULTIMATE'
+        resolvedAction === 'ULTIMATE'
           ? soundFx.shouldPlayUltimateAudio(ultAudioUsedInStageRef.current)
           : true;
-      if (action === 'ULTIMATE') {
+      if (resolvedAction === 'ULTIMATE') {
         ultAudioUsedInStageRef.current = true;
       }
 
@@ -568,7 +644,7 @@ export const ModeBattleModal: React.FC<{
           : 0;
 
       // Multi-phase Pose Choreography
-      if (action === 'BASIC') {
+      if (resolvedAction === 'BASIC') {
         soundFx.attack();
         const basicPose =
           char.id === 'PR-005'
@@ -579,7 +655,7 @@ export const ModeBattleModal: React.FC<{
           if (outcomeRef.current !== 'FIGHTING') return;
           setUnitAnim(actor.uid, basicPose, Math.round(520 / spdScale));
         }, Math.round(120 / spdScale));
-      } else if (action === 'ACTIVE') {
+      } else if (resolvedAction === 'ACTIVE') {
         soundFx.skill();
         if (isOffensiveSkill) {
           setUnitAnim(actor.uid, 'DASH', Math.round(280 / spdScale));
@@ -587,7 +663,7 @@ export const ModeBattleModal: React.FC<{
             if (outcomeRef.current !== 'FIGHTING') return;
             setUnitAnim(actor.uid, 'SLASH', Math.round(520 / spdScale));
             triggerArenaImpact({
-              shake: skill.target === 'ALL_ENEMIES',
+              shake: skill.target === 'ALL_ENEMIES' && skill.multiplier > 0,
               beam: { direction: 'HERO_TO_ENEMY', tone: getElementBeamTone(char.element) },
             });
           }, Math.round(120 / spdScale));
@@ -617,7 +693,7 @@ export const ModeBattleModal: React.FC<{
       }
 
       const contactDelayMs = Math.round(
-        (action === 'ULTIMATE' && isOffensiveSkill ? 350 : isOffensiveSkill ? 210 : 140) / spdScale
+        (resolvedAction === 'ULTIMATE' && isOffensiveSkill ? 350 : isOffensiveSkill ? 210 : 140) / spdScale
       );
 
       const resolveImpactAndAdvance = (contactDelay: number, turnEndDelay: number) => {
@@ -625,8 +701,14 @@ export const ModeBattleModal: React.FC<{
           if (outcomeRef.current !== 'FIGHTING') return;
         let nextUnits = unitsRef.current.map((u) => ({ ...u }));
         let dmgSum = 0;
+        let consumedStacks = 0;
+        const isSupportTarget = !isOffensiveSkill;
 
-        if (skill.target === 'TEAM_HEAL') {
+        if (isSupportTarget && skill.explicitEffectsOnly) {
+          soundFx.buff('sfx');
+          spawnVfx(actor.uid, 'SHIELD');
+          pushLog(`✦ ${actor.name} ใช้ ${displaySkillName}`);
+        } else if (skill.target === 'TEAM_HEAL') {
           soundFx.buff('sfx');
           let sampleHeal = 0;
           nextUnits = nextUnits.map((u) => {
@@ -681,55 +763,85 @@ export const ModeBattleModal: React.FC<{
           });
           pushLog(`✦ ${actor.name} ใช้ ${displaySkillName}`);
         } else {
+          const aliveHeroesNow = nextUnits.filter((u) => u.side === 'HERO' && u.hp > 0);
           const aliveEnemies = nextUnits.filter((u) => u.side === 'ENEMY' && u.hp > 0);
           const targets =
             skill.target === 'ALL_ENEMIES'
-              ? aliveEnemies
+              ? aliveEnemies.slice(0, skill.maxTargets ?? aliveEnemies.length)
               : aliveEnemies.length > 0
                 ? [[...aliveEnemies].sort((a, b) => a.hp - b.hp)[0]]
                 : [];
 
-          soundFx.hit();
+          const totalMult = skill.multiplier * formUltMult;
           const heroVfx = getElementVfxKind(char.element, false);
           let anyCrit = false;
 
-          targets.forEach((t, targetOrder) => {
-            const isCrit = Math.random() < critChance;
-            if (isCrit) anyCrit = true;
-            const targetEl = t.enemyDef?.element || t.charDef?.element;
-            const elMult = getModeElementalAdvantage(char.element, targetEl);
-            const epiphanyBonusMult =
-              action === 'ULTIMATE' && actor.epiphanyTurns > 0 && skill.epiphanyBonusDmgPct
-                ? 1 + skill.epiphanyBonusDmgPct / 100
-                : 1;
-            const effTargetDef = t.def * Math.max(0.3, 1 - (t.defDebuffPct || 0) / 100);
-            const raw =
-              effAtk *
-              skill.multiplier *
-              formUltMult *
-              skillScale *
-              epiphanyBonusMult *
-              elMult *
-              (isCrit ? critMult : 1) *
-              (0.94 + Math.random() * 0.12);
-            const dmg = Math.max(15, Math.round(raw * (100 / (100 + effTargetDef * 0.75))));
-            dmgSum += dmg;
-            const tIdx = nextUnits.findIndex((u) => u.uid === t.uid);
-            if (tIdx !== -1) {
-              nextUnits[tIdx] = {
-                ...nextUnits[tIdx],
-                hp: Math.max(0, nextUnits[tIdx].hp - dmg),
-                ...(skill.enemyDefDownPct
-                  ? {
-                      defDebuffPct: Math.max(nextUnits[tIdx].defDebuffPct, skill.enemyDefDownPct),
-                      defDebuffTurns: Math.max(nextUnits[tIdx].defDebuffTurns, skill.enemyDefDownTurns || 2),
-                    }
-                  : {}),
-              };
+          if (totalMult <= 0) {
+            soundFx.buff('sfx');
+            targets.forEach((t) => {
+              const tIdx = nextUnits.findIndex((u) => u.uid === t.uid);
+              if (tIdx === -1) return;
+              const deb = applyHitDebuffsToTarget(nextUnits[tIdx], skill, MODE_UNIT_ADAPTER);
+              nextUnits[tIdx] = deb.next;
+              spawnVfx(t.uid, heroVfx);
+              if (deb.tags.length > 0) spawnPopup(t.uid, deb.tags.join(' '), 'damage');
+            });
+            pushLog(`✦ ${actor.name} ใช้ ${displaySkillName}`);
+          } else {
+            soundFx.hit();
+            targets.forEach((t, targetOrder) => {
+              const tIdx = nextUnits.findIndex((u) => u.uid === t.uid);
+              if (tIdx === -1) return;
+              const isCrit = Math.random() < critChance;
+              if (isCrit) anyCrit = true;
+              const targetEl = t.enemyDef?.element || t.charDef?.element;
+              const elMult = getModeElementalAdvantage(char.element, targetEl);
+              const epiphanyBonusMult =
+                resolvedAction === 'ULTIMATE' && actor.epiphanyTurns > 0 && skill.epiphanyBonusDmgPct
+                  ? 1 + skill.epiphanyBonusDmgPct / 100
+                  : 1;
+              const cond = computeConditionalDamageMult({
+                actor,
+                target: nextUnits[tIdx],
+                allies: aliveHeroesNow,
+                enemies: aliveEnemies,
+                skill,
+                isUltimate: resolvedAction === 'ULTIMATE',
+              });
+              consumedStacks = Math.max(consumedStacks, cond.consumedStacks);
+              const effTargetDef =
+                t.def *
+                Math.max(0, 1 - (t.defDebuffPct || 0) / 100) *
+                Math.max(0, 1 - (skill.ignoreDefPct || 0) / 100);
+              const raw =
+                effAtk *
+                totalMult *
+                skillScale *
+                epiphanyBonusMult *
+                cond.mult *
+                elMult *
+                (isCrit ? critMult : 1) *
+                (0.94 + Math.random() * 0.12);
+              const dmg = Math.max(15, Math.round(raw * (100 / (100 + effTargetDef * 0.75))));
+              let followUpDmg = 0;
+              if (skill.followUpMult && skill.followUpMult > 0) {
+                followUpDmg = Math.max(
+                  10,
+                  Math.round(effAtk * skill.followUpMult * skillScale * elMult * (100 / (100 + effTargetDef * 0.75)))
+                );
+              }
+              const combined = dmg + followUpDmg;
+              dmgSum += combined;
+              const deb = applyHitDebuffsToTarget(
+                { ...nextUnits[tIdx], hp: Math.max(0, nextUnits[tIdx].hp - combined), anim: 'DAMAGE' as const },
+                skill,
+                MODE_UNIT_ADAPTER
+              );
+              nextUnits[tIdx] = deb.next;
               const resolvedVfx: VfxKind =
                 char.id === 'PR-005'
                   ? resolveOooOnHitVfxKind({
-                      action: action === 'ULTIMATE' ? 'ULTIMATE' : action === 'ACTIVE' ? 'ACTIVE' : 'BASIC',
+                      action: resolvedAction === 'ULTIMATE' ? 'ULTIMATE' : resolvedAction === 'ACTIVE' ? 'ACTIVE' : 'BASIC',
                       formMode: actor.formMode,
                       isCrit,
                       isWeak: elMult > 1,
@@ -740,14 +852,23 @@ export const ModeBattleModal: React.FC<{
                     ? 'CRIT_BURST'
                     : heroVfx;
               setUnitAnim(t.uid, 'DAMAGE', Math.round(380 / spdScale));
-              spawnPopup(t.uid, `${isCrit ? 'CRIT! ' : elMult > 1 ? 'WEAK! ' : ''}-${dmg}`, isCrit ? 'crit' : 'damage');
+              const hitsTag = skill.hits && skill.hits > 1 ? ` x${skill.hits}` : '';
+              const debTag = deb.tags.length > 0 ? ` ${deb.tags[0]}` : '';
+              spawnPopup(
+                t.uid,
+                `${isCrit ? 'CRIT! ' : elMult > 1 ? 'WEAK! ' : ''}-${dmg}${hitsTag}${debTag}`,
+                isCrit ? 'crit' : 'damage'
+              );
+              if (followUpDmg > 0) {
+                window.setTimeout(() => spawnPopup(t.uid, `VICE -${followUpDmg}`, 'damage'), 140);
+              }
               spawnVfx(t.uid, resolvedVfx);
+            });
+            if (anyCrit && resolvedAction === 'BASIC') {
+              triggerArenaImpact({ shake: true });
             }
-          });
-          if (anyCrit && action === 'BASIC') {
-            triggerArenaImpact({ shake: true });
+            pushLog(`⚔ ${actor.name} ใช้ ${displaySkillName} สร้างความเสียหาย ${dmgSum.toLocaleString()}`);
           }
-          pushLog(`⚔ ${actor.name} ใช้ ${displaySkillName} สร้างความเสียหาย ${dmgSum.toLocaleString()}`);
         }
 
         if (skill.grantsSelfInvincibleTurns && skill.grantsSelfInvincibleTurns > 0) {
@@ -768,18 +889,29 @@ export const ModeBattleModal: React.FC<{
             pushLog(`★ ${actor.name} เข้าสู่สถานะอมตะ MUTEKI + Aegis Shield (${skill.grantsSelfInvincibleTurns} เทิร์น)!`);
           }
         }
-        if (skill.teamAtkBuffPercent && skill.teamAtkBuffPercent > 0) {
-          const atkPct = skill.teamAtkBuffPercent;
-          const atkTurns = skill.teamAtkBuffTurns || 2;
-          nextUnits = nextUnits.map((u) =>
-            u.side === 'HERO' && u.hp > 0
-              ? {
-                  ...u,
-                  atkBuffPct: Math.max(u.atkBuffPct, atkPct),
-                  atkBuffTurns: Math.max(u.atkBuffTurns, atkTurns),
-                }
-              : u
-          );
+
+        const util = applySkillUtilityEffects({
+          units: nextUnits,
+          actorUid: actor.uid,
+          skill,
+          adapter: MODE_UNIT_ADAPTER,
+          totalDamageDealt: dmgSum,
+          isSupportAction: isSupportTarget,
+          consumedStacks,
+          isUltimate: resolvedAction === 'ULTIMATE',
+        });
+        nextUnits = util.units;
+        util.popups.forEach((p) => spawnPopup(p.uid, p.text, popupKindToTone(p.kind)));
+        util.logs.forEach((l) => pushLog(l));
+        if (util.bonusApDelta !== 0) {
+          apRef.current = Math.max(0, Math.min(MAX_TEAM_AP, apRef.current + util.bonusApDelta));
+          setTeamAp(apRef.current);
+        }
+        if (util.extraTurnUid) {
+          pendingBonusTurnUidRef.current = util.extraTurnUid;
+        }
+        if (util.advanceTeamPct > 0) {
+          orderRef.current = reorderUidOrderAdvanceTeam(orderRef.current, cursorRef.current, nextUnits, 'HERO');
         }
 
         if (dmgSum > 0) {
@@ -872,7 +1004,7 @@ export const ModeBattleModal: React.FC<{
       } else {
         resolveImpactAndAdvance(
           contactDelayMs,
-          Math.round((action === 'ULTIMATE' && isOffensiveSkill ? 960 : action === 'ACTIVE' && isOffensiveSkill ? 760 : 680) / spdScale)
+          Math.round((resolvedAction === 'ULTIMATE' && isOffensiveSkill ? 960 : resolvedAction === 'ACTIVE' && isOffensiveSkill ? 760 : 680) / spdScale)
         );
       }
     },
@@ -887,16 +1019,45 @@ export const ModeBattleModal: React.FC<{
         next();
         return;
       }
-      const actor = all[idx];
+      const actor = { ...all[idx] };
       const aliveHeroes = all.filter((u) => u.side === 'HERO' && u.hp > 0);
       if (aliveHeroes.length === 0) {
         finishBattle('DEFEAT');
         return;
       }
 
-      const useSpecial = Math.random() < 0.38;
+      // Start-of-turn Burn tick on enemy
+      if (actor.burnTurns > 0) {
+        const burnDmg = Math.max(20, Math.round(actor.maxHp * (actor.enemyDef?.isBoss ? 0.035 : 0.07)));
+        actor.hp = Math.max(0, actor.hp - burnDmg);
+        damageRef.current += burnDmg;
+        setDamageDealt(damageRef.current);
+        spawnVfx(actor.uid, 'FLAME');
+        spawnPopup(actor.uid, `BURN -${burnDmg}`, 'damage');
+        pushLog(`🔥 ${actor.name} โดนดาเมจ Burn (-${burnDmg.toLocaleString()})`);
+        if (actor.hp <= 0) {
+          const deadUnits = all.map((u, i) => (i === idx ? actor : { ...u }));
+          unitsRef.current = deadUnits;
+          setUnits(deadUnits);
+          if (!deadUnits.some((u) => u.side === 'ENEMY' && u.hp > 0)) {
+            window.setTimeout(() => finishBattle('VICTORY'), Math.round(360 / speedRef.current));
+          } else {
+            timerRef.current = window.setTimeout(next, Math.round(340 / speedRef.current));
+          }
+          return;
+        }
+      }
+
+      const wasSilenced = actor.silenceTurns > 0;
+      const effEnemyAtk = actor.atk * Math.max(0.45, 1 - (actor.atkDebuffTurns > 0 ? actor.atkDebuffPct : 0) / 100);
+      if (wasSilenced) {
+        spawnPopup(actor.uid, 'SILENCED', 'damage');
+      }
+      const useSpecial = !wasSilenced && Math.random() < 0.38;
       const isAoe = Boolean(actor.enemyDef?.isBoss && useSpecial);
-      const targets = isAoe ? aliveHeroes : [aliveHeroes[Math.floor(Math.random() * aliveHeroes.length)]];
+      const tauntingHeroes = aliveHeroes.filter((u) => u.tauntTurns > 0);
+      const singlePool = tauntingHeroes.length > 0 ? tauntingHeroes : aliveHeroes;
+      const targets = isAoe ? aliveHeroes : [singlePool[Math.floor(Math.random() * singlePool.length)]];
       const mult = useSpecial ? actor.enemyDef?.skillMultiplier || 1.45 : 1.0;
 
       const baseStressResist = getResearchBonusPct(save.base?.research, 'stressResist');
@@ -904,7 +1065,7 @@ export const ModeBattleModal: React.FC<{
       const stressGain = Math.round(12 * (config.stressMult ?? 1) * (1 - totalStressResist / 100));
 
       soundFx.hit();
-      let nextUnits = all.map((u) => ({ ...u }));
+      const nextUnits = all.map((u, i) => (i === idx ? { ...actor } : { ...u }));
       nextUnits[idx].anim = useSpecial ? 'SKILL' : 'ATTACK';
 
       if (useSpecial) {
@@ -922,18 +1083,20 @@ export const ModeBattleModal: React.FC<{
         nextUnits[idx].defDebuffTurns -= 1;
         if (nextUnits[idx].defDebuffTurns === 0) nextUnits[idx].defDebuffPct = 0;
       }
+      nextUnits[idx] = decayExtendedTrackers(nextUnits[idx]);
 
       const enemyHitTeamAuras = computeTeamAuraSummary(aliveHeroes);
       targets.forEach((t) => {
         const tIdx = nextUnits.findIndex((u) => u.uid === t.uid);
         if (tIdx === -1) return;
-        const targetProfile = nextUnits[tIdx].charDef
-          ? resolveRiderBuffProfile(nextUnits[tIdx].charDef!, nextUnits[tIdx].formMode || 'BASE')
+        const heroTarget = nextUnits[tIdx];
+        const targetProfile = heroTarget.charDef
+          ? resolveRiderBuffProfile(heroTarget.charDef, heroTarget.formMode || 'BASE')
           : null;
-        if (nextUnits[tIdx].invincibleTurns > 0) {
+        if (heroTarget.invincibleTurns > 0) {
           nextUnits[tIdx] = {
-            ...nextUnits[tIdx],
-            energy: Math.min(100, nextUnits[tIdx].energy + 10),
+            ...heroTarget,
+            energy: Math.min(100, heroTarget.energy + 10),
             anim: 'DAMAGE',
           };
           spawnPopup(t.uid, 'INVINCIBLE! 0 DMG', 'buff');
@@ -941,41 +1104,61 @@ export const ModeBattleModal: React.FC<{
           return;
         }
         const effDef = t.def * (1 + (t.defBuffPct + enemyHitTeamAuras.defPct) / 100);
-        const dmgCut = (targetProfile?.passive === 'IRON_BODY' ? 0.12 : 0) + enemyHitTeamAuras.dmgReductionPct / 100;
-        const rawDmg = Math.max(10, Math.round((actor.atk * mult * (isAoe ? 0.72 : 1) - effDef * 0.42) * Math.max(0.55, 1 - dmgCut)));
-        const shieldRes = applyShieldDamageAbsorption(nextUnits[tIdx].shieldHp, rawDmg);
-        const immuneStressMult = nextUnits[tIdx].immunityTurns > 0 ? 0.45 : 1;
-        let nextHp = Math.max(0, nextUnits[tIdx].hp - shieldRes.remainingDmg);
-        let nextStress = Math.min(100, nextUnits[tIdx].stress + Math.round(stressGain * immuneStressMult));
-        let epiphany = nextUnits[tIdx].epiphanyTurns;
-        if (nextStress >= 100 && nextUnits[tIdx].immunityTurns <= 0) {
+        const dmgCut =
+          (targetProfile?.passive === 'IRON_BODY' ? 0.12 : 0) +
+          enemyHitTeamAuras.dmgReductionPct / 100 +
+          (heroTarget.dmgCutTurns > 0 ? heroTarget.dmgCutPct / 100 : 0);
+        const rawDmg = Math.max(
+          10,
+          Math.round((effEnemyAtk * mult * (isAoe ? 0.72 : 1) - effDef * 0.42) * Math.max(0.35, 1 - dmgCut))
+        );
+        const shieldRes = applyShieldDamageAbsorption(heroTarget.shieldHp, rawDmg);
+        const gaugeGuardBonusEn = heroTarget.gaugeGuard && shieldRes.absorbed > 0 ? 10 : 0;
+        const immuneStressMult = heroTarget.immunityTurns > 0 ? 0.45 : 1;
+        let nextHp = Math.max(0, heroTarget.hp - shieldRes.remainingDmg);
+        let nextStress = Math.min(100, heroTarget.stress + Math.round(stressGain * immuneStressMult));
+        let epiphany = heroTarget.epiphanyTurns;
+        if (nextStress >= 100 && heroTarget.immunityTurns <= 0) {
           nextStress = 20;
           epiphany = 2;
           const isMutekiTarget = t.charDef?.id === 'PR-020M';
           spawnPopup(t.uid, isMutekiTarget ? 'HYPER EPIPHANY!' : 'EPIPHANY!', 'buff');
-        } else if (nextStress >= 100 && nextUnits[tIdx].immunityTurns > 0) {
+        } else if (nextStress >= 100 && heroTarget.immunityTurns > 0) {
           nextStress = 80;
         }
 
-        let revived = nextUnits[tIdx].reviveUsed;
+        let extraLifeLeft = heroTarget.extraLife;
+        if (nextHp === 0 && extraLifeLeft) {
+          nextHp = Math.max(60, Math.round(heroTarget.maxHp * 0.4));
+          extraLifeLeft = false;
+          spawnPopup(t.uid, `EXTRA LIFE +${nextHp}!`, 'heal');
+        }
+
+        let revived = heroTarget.reviveUsed;
         if (nextHp === 0 && !revived && targetProfile?.passive === 'FINAL_FORM_REVIVE') {
-          nextHp = Math.max(60, Math.round(nextUnits[tIdx].maxHp * 0.35));
+          nextHp = Math.max(60, Math.round(heroTarget.maxHp * 0.35));
           revived = true;
           spawnPopup(t.uid, `AUTO-REVIVE +${nextHp}!`, 'heal');
         }
 
         nextUnits[tIdx] = {
-          ...nextUnits[tIdx],
+          ...heroTarget,
           hp: nextHp,
           shieldHp: shieldRes.nextShieldHp,
+          gaugeGuard: shieldRes.nextShieldHp > 0 ? heroTarget.gaugeGuard : false,
+          extraLife: extraLifeLeft,
           reviveUsed: revived,
           stress: nextStress,
           epiphanyTurns: epiphany,
-          energy: Math.min(100, nextUnits[tIdx].energy + (shieldRes.absorbed > 0 ? 18 : 10)),
+          energy: Math.min(100, heroTarget.energy + (shieldRes.absorbed > 0 ? 18 : 10) + gaugeGuardBonusEn),
           anim: 'DAMAGE',
         };
         if (shieldRes.absorbed > 0 && shieldRes.remainingDmg === 0) {
-          spawnPopup(t.uid, `SHIELD -${shieldRes.absorbed}`, 'buff');
+          spawnPopup(
+            t.uid,
+            gaugeGuardBonusEn > 0 ? `GUARD -${shieldRes.absorbed} +10 EN` : `SHIELD -${shieldRes.absorbed}`,
+            'buff'
+          );
           spawnVfx(t.uid, 'SHIELD');
         } else {
           spawnPopup(
@@ -991,8 +1174,25 @@ export const ModeBattleModal: React.FC<{
           );
         }
 
-        if (nextHp > 0 && targetProfile?.passive === 'RIDER_COUNTER' && nextUnits[idx].hp > 0 && Math.random() < 0.35) {
-          const counterDmg = Math.max(25, Math.round(nextUnits[tIdx].atk * 0.55));
+        // Reflect Barrier (Mao Prism Barrier)
+        if (heroTarget.reflectTurns > 0 && heroTarget.reflectPct > 0 && rawDmg > 0 && nextUnits[idx].hp > 0) {
+          const reflectDmg = Math.max(12, Math.round((rawDmg * heroTarget.reflectPct) / 100));
+          nextUnits[idx] = {
+            ...nextUnits[idx],
+            hp: Math.max(0, nextUnits[idx].hp - reflectDmg),
+            anim: 'DAMAGE',
+          };
+          damageRef.current += reflectDmg;
+          heroDmgRef.current[t.uid] = (heroDmgRef.current[t.uid] || 0) + reflectDmg;
+          setDamageDealt(damageRef.current);
+          spawnPopup(actor.uid, `REFLECT -${reflectDmg}`, 'damage');
+        }
+
+        // Counter Stance (Kabuto Ult guaranteed) or Passive Rider Counter (35%)
+        const guaranteedCounter = heroTarget.counterTurns > 0;
+        const passiveCounter = !guaranteedCounter && targetProfile?.passive === 'RIDER_COUNTER' && Math.random() < 0.35;
+        if (nextHp > 0 && (guaranteedCounter || passiveCounter) && nextUnits[idx].hp > 0) {
+          const counterDmg = Math.max(25, Math.round(nextUnits[tIdx].atk * (guaranteedCounter ? 1.0 : 0.55)));
           nextUnits[idx] = {
             ...nextUnits[idx],
             hp: Math.max(0, nextUnits[idx].hp - counterDmg),
@@ -1010,10 +1210,15 @@ export const ModeBattleModal: React.FC<{
       unitsRef.current = nextUnits;
       setUnits(nextUnits);
 
+      const enemiesLeft = nextUnits.some((u) => u.side === 'ENEMY' && u.hp > 0);
       const heroesLeft = nextUnits.some((u) => u.side === 'HERO' && u.hp > 0);
       timerRef.current = window.setTimeout(() => {
         unitsRef.current = unitsRef.current.map((u) => ({ ...u, anim: 'IDLE' }));
         setUnits(unitsRef.current);
+        if (!enemiesLeft) {
+          finishBattle('VICTORY');
+          return;
+        }
         if (!heroesLeft) {
           finishBattle('DEFEAT');
           return;
@@ -1034,8 +1239,12 @@ export const ModeBattleModal: React.FC<{
   );
 
   const chooseAutoAction = useCallback((hero: CombatUnit): ActionKind => {
+    if (hero.silenceTurns > 0) return 'BASIC';
     if (hero.energy >= 100) return 'ULTIMATE';
-    if (apRef.current > 0 && hero.skillCooldown === 0) return 'ACTIVE';
+    const activeCost = hero.charDef
+      ? getActiveSkillApCost(getEffectiveSkills(hero.charDef, hero.formMode || 'BASE').activeSkill)
+      : 1;
+    if (apRef.current >= activeCost && hero.skillCooldown === 0) return 'ACTIVE';
     return 'BASIC';
   }, []);
 
@@ -1048,6 +1257,31 @@ export const ModeBattleModal: React.FC<{
         return;
       }
 
+      if (pendingBonusTurnUidRef.current) {
+        const bonusUid = pendingBonusTurnUidRef.current;
+        pendingBonusTurnUidRef.current = null;
+        const bonusUnit = unitsRef.current.find((u) => u.uid === bonusUid && u.hp > 0);
+        if (bonusUnit) {
+          setActiveUid(bonusUid);
+          const resumeRegular = () => stepTurnRef.current(idx, rnd);
+          if (bonusUnit.side === 'HERO') {
+            if (!autoRef.current) {
+              manualAdvanceRef.current = resumeRegular;
+              setWaitingHeroUid(bonusUid);
+              return;
+            }
+            timerRef.current = window.setTimeout(() => {
+              executeHeroAction(bonusUid, chooseAutoAction(bonusUnit), resumeRegular);
+            }, Math.round(210 / speedRef.current));
+          } else {
+            timerRef.current = window.setTimeout(() => {
+              executeEnemyAction(bonusUid, resumeRegular);
+            }, Math.round(230 / speedRef.current));
+          }
+          return;
+        }
+      }
+
       const order = orderRef.current;
       if (idx >= order.length) {
         const nextRound = rnd + 1;
@@ -1057,9 +1291,11 @@ export const ModeBattleModal: React.FC<{
         }
         roundRef.current = nextRound;
         setRoundNum(nextRound);
+        apRef.current = Math.min(MAX_TEAM_AP, Math.max(START_TEAM_AP, apRef.current + 2));
+        setTeamAp(apRef.current);
         const refreshed = [...unitsRef.current]
           .filter((u) => u.hp > 0)
-          .sort((a, b) => b.spd - a.spd)
+          .sort((a, b) => getEffectiveUnitSpd(b) - getEffectiveUnitSpd(a))
           .map((u) => u.uid);
         orderRef.current = refreshed;
         stepTurnRef.current(0, nextRound);
@@ -1077,17 +1313,20 @@ export const ModeBattleModal: React.FC<{
       roundRef.current = rnd;
       setActiveUid(uid);
 
+      const advance = () => stepTurnRef.current(idx + 1, rnd);
+
       if (unit.side === 'HERO') {
         if (!autoRef.current) {
+          manualAdvanceRef.current = advance;
           setWaitingHeroUid(uid);
           return;
         }
         timerRef.current = window.setTimeout(() => {
-          executeHeroAction(uid, chooseAutoAction(unit), () => stepTurnRef.current(idx + 1, rnd));
+          executeHeroAction(uid, chooseAutoAction(unit), advance);
         }, Math.round(210 / speedRef.current));
       } else {
         timerRef.current = window.setTimeout(() => {
-          executeEnemyAction(uid, () => stepTurnRef.current(idx + 1, rnd));
+          executeEnemyAction(uid, advance);
         }, Math.round(230 / speedRef.current));
       }
     },
@@ -1100,15 +1339,17 @@ export const ModeBattleModal: React.FC<{
     const initial = buildInitialUnits();
     unitsRef.current = initial;
     setUnits(initial);
-    const order = [...initial].sort((a, b) => b.spd - a.spd).map((u) => u.uid);
+    const order = [...initial].sort((a, b) => getEffectiveUnitSpd(b) - getEffectiveUnitSpd(a)).map((u) => u.uid);
     orderRef.current = order;
+    pendingBonusTurnUidRef.current = null;
+    manualAdvanceRef.current = null;
     outcomeRef.current = 'FIGHTING';
     setOutcome('FIGHTING');
     damageRef.current = 0;
     heroDmgRef.current = {};
     setDamageDealt(0);
-    apRef.current = 3;
-    setTeamAp(3);
+    apRef.current = START_TEAM_AP;
+    setTeamAp(START_TEAM_AP);
     roundRef.current = 1;
     setRoundNum(1);
 
@@ -1132,9 +1373,9 @@ export const ModeBattleModal: React.FC<{
       const hero = unitsRef.current.find((u) => u.uid === waitingHeroUid);
       if (hero) {
         setWaitingHeroUid(null);
-        executeHeroAction(hero.uid, chooseAutoAction(hero), () =>
-          stepTurnRef.current(cursorRef.current + 1, roundRef.current)
-        );
+        const advance = manualAdvanceRef.current ?? (() => stepTurnRef.current(cursorRef.current + 1, roundRef.current));
+        manualAdvanceRef.current = null;
+        executeHeroAction(hero.uid, chooseAutoAction(hero), advance);
       }
     }
   }, [autoBattle, waitingHeroUid, outcome, isPaused, chooseAutoAction, executeHeroAction]);
@@ -1143,7 +1384,9 @@ export const ModeBattleModal: React.FC<{
     if (!waitingHeroUid) return;
     const uid = waitingHeroUid;
     setWaitingHeroUid(null);
-    executeHeroAction(uid, act, () => stepTurnRef.current(cursorRef.current + 1, roundRef.current));
+    const advance = manualAdvanceRef.current ?? (() => stepTurnRef.current(cursorRef.current + 1, roundRef.current));
+    manualAdvanceRef.current = null;
+    executeHeroAction(uid, act, advance);
   };
 
   const heroesList = units.filter((u) => u.side === 'HERO');
@@ -1198,7 +1441,7 @@ export const ModeBattleModal: React.FC<{
               </div>
             )}
             <div className="px-2 py-1 bg-[#141A30] border border-cyan-500/40 text-xs font-mono font-bold text-cyan-300">
-              AP {teamAp}/3
+              AP {teamAp}/{MAX_TEAM_AP}
             </div>
             <button
               onClick={() => {
@@ -1459,11 +1702,14 @@ export const ModeBattleModal: React.FC<{
               isFinal && waitingFormDef ? waitingFormDef.enhancedSkillName : waitingSkills.activeSkill.name;
             const ultName =
               isFinal && waitingFormDef ? waitingFormDef.enhancedUltimateName : waitingSkills.ultimateSkill.name;
+            const activeApCost = getActiveSkillApCost(waitingSkills.activeSkill);
+            const basicApGain = getBasicSkillApGain(waitingSkills.basicSkill);
+            const isSilenced = waitingHero.silenceTurns > 0;
             return (
             <div className="absolute top-2 left-3 right-3 z-30 mx-auto max-w-2xl bg-[#0D1120]/95 border border-[#D9B675]/80 p-2 shadow-[0_8px_28px_rgba(0,0,0,0.9)]">
               <div className="flex items-center justify-between text-xs mb-1.5 pb-1 border-b border-white/10">
                 <span className="font-bold text-amber-300">เทิร์นของ {waitingHero.name}</span>
-                <span className="font-mono text-cyan-300">AP {teamAp}/3 · Energy {waitingHero.energy}/100</span>
+                <span className="font-mono text-cyan-300">AP {teamAp}/{MAX_TEAM_AP} · Energy {waitingHero.energy}/100</span>
               </div>
               <div className="grid grid-cols-4 gap-2">
                 <button
@@ -1471,27 +1717,36 @@ export const ModeBattleModal: React.FC<{
                   className="p-2 bg-[#161C33] hover:bg-[#1E2642] border border-cyan-500/40 text-left cursor-pointer"
                 >
                   <div className="text-xs font-bold text-cyan-200 inline-flex items-center gap-1">
-                    <Swords className="w-3.5 h-3.5" /> Basic (+1 AP)
+                    <Swords className="w-3.5 h-3.5" /> Basic (+{basicApGain} AP)
                   </div>
                   <div className="text-[10px] text-slate-300 truncate">{waitingSkills.basicSkill.name}</div>
                 </button>
                 <button
-                  disabled={teamAp < 1 || waitingHero.skillCooldown > 0}
+                  disabled={teamAp < activeApCost || waitingHero.skillCooldown > 0 || isSilenced}
                   onClick={() => handleManualAction('ACTIVE')}
                   className="p-2 bg-[#161C33] hover:bg-[#1E2642] border border-amber-500/40 text-left cursor-pointer disabled:opacity-40"
                 >
-                  <div className="text-xs font-bold text-amber-200 inline-flex items-center gap-1">
-                    <Zap className="w-3.5 h-3.5" /> Active (-1 AP)
+                  <div
+                    className={`text-xs font-bold inline-flex items-center gap-1 ${
+                      activeApCost >= 2 ? 'text-amber-300' : 'text-amber-200'
+                    }`}
+                  >
+                    <Zap className="w-3.5 h-3.5" /> Active (-{activeApCost} AP)
                   </div>
-                  <div className="text-[10px] text-slate-300 truncate">{activeName}</div>
+                  <div className="text-[10px] text-slate-300 truncate">
+                    {isSilenced ? 'Silenced' : waitingHero.skillCooldown > 0 ? `CD ${waitingHero.skillCooldown}T` : activeName}
+                  </div>
                 </button>
                 <button
-                  disabled={waitingHero.energy < 100}
+                  disabled={waitingHero.energy < 100 || isSilenced}
                   onClick={() => handleManualAction('ULTIMATE')}
                   className="p-2 bg-[#2B1221] hover:bg-[#3B172C] border border-rose-500/60 text-left cursor-pointer disabled:opacity-40"
                 >
                   <div className="text-xs font-bold text-rose-200 inline-flex items-center gap-1">
-                    <Sparkles className="w-3.5 h-3.5" /> Ultimate
+                    <Sparkles className="w-3.5 h-3.5" />{' '}
+                    {(waitingSkills.ultimateSkill.apDelta ?? 0) > 0
+                      ? `Ult (+${waitingSkills.ultimateSkill.apDelta} AP)`
+                      : 'Ultimate'}
                   </div>
                   <div className="text-[10px] text-slate-300 truncate">{ultName}</div>
                 </button>
@@ -1537,6 +1792,15 @@ export const ModeBattleModal: React.FC<{
                 invincibleTurns: hero.invincibleTurns,
                 reviveUsed: hero.reviveUsed,
                 teamAuraIds,
+                dmgCutPct: hero.dmgCutPct,
+                dmgCutTurns: hero.dmgCutTurns,
+                reflectPct: hero.reflectPct,
+                reflectTurns: hero.reflectTurns,
+                tauntTurns: hero.tauntTurns,
+                counterTurns: hero.counterTurns,
+                gaugeGuard: hero.gaugeGuard,
+                extraLife: hero.extraLife,
+                stackCount: hero.stackCount,
               });
 
               return (
@@ -1810,6 +2074,15 @@ export const ModeBattleModal: React.FC<{
             invincibleTurns: inspectedUnit.invincibleTurns,
             reviveUsed: inspectedUnit.reviveUsed,
             teamAuraIds,
+            dmgCutPct: inspectedUnit.dmgCutPct,
+            dmgCutTurns: inspectedUnit.dmgCutTurns,
+            reflectPct: inspectedUnit.reflectPct,
+            reflectTurns: inspectedUnit.reflectTurns,
+            tauntTurns: inspectedUnit.tauntTurns,
+            counterTurns: inspectedUnit.counterTurns,
+            gaugeGuard: inspectedUnit.gaugeGuard,
+            extraLife: inspectedUnit.extraLife,
+            stackCount: inspectedUnit.stackCount,
           }),
         };
         return (

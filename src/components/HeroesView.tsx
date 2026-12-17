@@ -40,6 +40,7 @@ import { RelicIcon } from './RelicIcon';
 import { hasCinematicUltimate, UltimateCutscene } from './UltimateCutscene';
 import { BuffIcon } from './BuffIcon';
 import { BUFF_CATEGORY_MAP, BUFF_MAP, resolveRiderBuffProfile } from '../data/buffSystem';
+import { getActiveSkillApCost, getBasicSkillApGain } from '../utils/combatBuffEngine';
 
 interface HeroesViewProps {
   save: PlayerSaveState;
@@ -863,7 +864,7 @@ export const HeroesView: React.FC<HeroesViewProps> = ({
                       <span>Basic · {effectiveSkills.basicSkill.name}</span>
                     </span>
                     <span className="font-mono text-[10px] px-1.5 py-0.5 bg-[#1B2238] text-sky-300 shrink-0">
-                      +1 AP · +{effectiveSkills.basicSkill.energyGain ?? 25} Energy
+                      +{getBasicSkillApGain(effectiveSkills.basicSkill)} AP · +{effectiveSkills.basicSkill.energyGain ?? 25} Energy
                     </span>
                   </div>
                   <p className="mt-1 text-slate-400">{effectiveSkills.basicSkill.description}</p>
@@ -878,14 +879,23 @@ export const HeroesView: React.FC<HeroesViewProps> = ({
                         {formMode === 'FINAL' && formDef ? formDef.enhancedSkillName : effectiveSkills.activeSkill.name}
                       </span>
                     </span>
-                    <span className="font-mono text-[10px] px-1.5 py-0.5 bg-[#1B2238] text-emerald-300 shrink-0">
-                      1 AP ·{' '}
-                      {effectiveSkills.activeSkill.target.includes('TEAM')
-                        ? '-25% Stress'
-                        : `+${effectiveSkills.activeSkill.energyGain ?? 35} EN${
-                            effectiveSkills.activeSkill.stressDelta ? ` · +${effectiveSkills.activeSkill.stressDelta}% Stress` : ''
+                    {(() => {
+                      const apCost = getActiveSkillApCost(effectiveSkills.activeSkill);
+                      return (
+                        <span
+                          className={`font-mono text-[10px] px-1.5 py-0.5 shrink-0 ${
+                            apCost >= 2 ? 'bg-amber-500/20 text-amber-300 border border-amber-400/40' : 'bg-[#1B2238] text-emerald-300'
                           }`}
-                    </span>
+                        >
+                          {apCost} AP ·{' '}
+                          {effectiveSkills.activeSkill.target.includes('TEAM')
+                            ? '-25% Stress'
+                            : `+${effectiveSkills.activeSkill.energyGain ?? 35} EN${
+                                effectiveSkills.activeSkill.stressDelta ? ` · +${effectiveSkills.activeSkill.stressDelta}% Stress` : ''
+                              }`}
+                        </span>
+                      );
+                    })()}
                   </div>
                   <p className="mt-1 text-slate-400">{effectiveSkills.activeSkill.description}</p>
                 </div>
@@ -932,7 +942,10 @@ export const HeroesView: React.FC<HeroesViewProps> = ({
                         </button>
                       )}
                       <span className="font-mono text-[10px] px-1.5 py-0.5 bg-amber-500/20 text-amber-300 shrink-0">
-                        0 AP · 100 Energy
+                        {(effectiveSkills.ultimateSkill.apDelta ?? 0) > 0
+                          ? `0 AP (+${effectiveSkills.ultimateSkill.apDelta} AP)`
+                          : '0 AP'}{' '}
+                        · {effectiveSkills.ultimateSkill.energyCost ?? 100} Energy
                       </span>
                     </div>
                   </div>
@@ -996,22 +1009,24 @@ export const HeroesView: React.FC<HeroesViewProps> = ({
                           </div>
                         </div>
                       </div>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {buffProfile.activeBuffs.map((bId) => {
-                          const bd = BUFF_MAP[bId];
-                          return (
-                            <span
-                              key={bId}
-                              className="inline-flex items-center gap-1.5 px-2 py-0.5 bg-[#080B14] border border-white/15 text-[10px] text-slate-200"
-                              title={bd.combatEffect}
-                            >
-                              <BuffIcon id={bId} size={16} />
-                              <span className="font-semibold text-white">{bd.riderName}</span>
-                              <span className="text-slate-400">· {bd.thLabel}</span>
+                      {buffProfile.activeBuffs.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {buffProfile.activeBuffs.map((bId) => {
+                            const bd = BUFF_MAP[bId];
+                            return (
+                              <span
+                                key={bId}
+                                className="inline-flex items-center gap-1.5 px-2 py-0.5 bg-[#080B14] border border-white/15 text-[10px] text-slate-200"
+                                title={bd.combatEffect}
+                              >
+                                <BuffIcon id={bId} size={16} />
+                                <span className="font-semibold text-white">{bd.riderName}</span>
+                                <span className="text-slate-400">· {bd.thLabel}</span>
                             </span>
                           );
                         })}
-                      </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })()}

@@ -1,6 +1,25 @@
 import { ActiveBuffBadgeData } from '../components/BuffIcon';
 import { BUFF_MAP, BuffIconId, resolveRiderBuffProfile } from '../data/buffSystem';
-import { CharacterDefinition, RiderFormMode } from '../types/game';
+import { CharacterDefinition, RiderFormMode, SkillDefinition } from '../types/game';
+
+export const MAX_TEAM_AP = 5;
+export const START_TEAM_AP = 3;
+
+export function getActiveSkillApCost(skill?: SkillDefinition | null): number {
+  if (!skill) return 1;
+  if (typeof skill.apDelta === 'number' && skill.apDelta < 0) {
+    return Math.max(1, Math.round(Math.abs(skill.apDelta)));
+  }
+  return 1;
+}
+
+export function getBasicSkillApGain(skill?: SkillDefinition | null): number {
+  if (!skill) return 1;
+  if (typeof skill.apDelta === 'number' && skill.apDelta > 0) {
+    return Math.max(1, Math.round(skill.apDelta));
+  }
+  return 1;
+}
 
 export interface UnitBuffTrackers {
   shieldHp: number;
@@ -15,6 +34,24 @@ export interface UnitBuffTrackers {
   critBuffTurns: number;
   immunityTurns: number;
   reviveUsed: boolean;
+  // Extended compendium mechanics
+  burnTurns: number;
+  atkDebuffPct: number;
+  atkDebuffTurns: number;
+  spdDebuffPct: number;
+  spdDebuffTurns: number;
+  vulnPct: number;
+  vulnTurns: number;
+  silenceTurns: number;
+  tauntTurns: number;
+  counterTurns: number;
+  reflectPct: number;
+  reflectTurns: number;
+  dmgCutPct: number;
+  dmgCutTurns: number;
+  gaugeGuard: boolean;
+  extraLife: boolean;
+  stackCount: number;
 }
 
 export const INITIAL_BUFF_TRACKERS: UnitBuffTrackers = {
@@ -30,7 +67,175 @@ export const INITIAL_BUFF_TRACKERS: UnitBuffTrackers = {
   critBuffTurns: 0,
   immunityTurns: 0,
   reviveUsed: false,
+  burnTurns: 0,
+  atkDebuffPct: 0,
+  atkDebuffTurns: 0,
+  spdDebuffPct: 0,
+  spdDebuffTurns: 0,
+  vulnPct: 0,
+  vulnTurns: 0,
+  silenceTurns: 0,
+  tauntTurns: 0,
+  counterTurns: 0,
+  reflectPct: 0,
+  reflectTurns: 0,
+  dmgCutPct: 0,
+  dmgCutTurns: 0,
+  gaugeGuard: false,
+  extraLife: false,
+  stackCount: 0,
 };
+
+export function getEffectiveUnitSpd(
+  unit: Pick<UnitBuffTrackers, 'spdBuffPct' | 'spdBuffTurns' | 'spdDebuffPct' | 'spdDebuffTurns'> & { spd: number }
+): number {
+  const up = unit.spdBuffTurns > 0 ? unit.spdBuffPct : 0;
+  const down = unit.spdDebuffTurns > 0 ? unit.spdDebuffPct : 0;
+  return Math.max(10, Math.round(unit.spd * Math.max(0.35, 1 + (up - down) / 100)));
+}
+
+export function countUnitDebuffs(
+  unit: Pick<
+    UnitBuffTrackers,
+    'burnTurns' | 'atkDebuffTurns' | 'spdDebuffTurns' | 'vulnTurns' | 'silenceTurns'
+  > & { defDebuffTurns: number }
+): number {
+  let count = 0;
+  if (unit.defDebuffTurns > 0) count++;
+  if (unit.burnTurns > 0) count++;
+  if (unit.atkDebuffTurns > 0) count++;
+  if (unit.spdDebuffTurns > 0) count++;
+  if (unit.vulnTurns > 0) count++;
+  if (unit.silenceTurns > 0) count++;
+  return count;
+}
+
+export function cleanseTrackers<
+  T extends UnitBuffTrackers & { defDebuffTurns: number }
+>(
+  unit: T,
+  maxCount: number | 'ALL',
+  clearDefDebuff: (u: T) => T
+): { next: T; removed: number } {
+  const limit = maxCount === 'ALL' ? 99 : Math.max(0, maxCount);
+  let removed = 0;
+  let next: T = { ...unit };
+
+  if (removed < limit && next.silenceTurns > 0) {
+    next.silenceTurns = 0;
+    removed++;
+  }
+  if (removed < limit && next.burnTurns > 0) {
+    next.burnTurns = 0;
+    removed++;
+  }
+  if (removed < limit && next.defDebuffTurns > 0) {
+    next = clearDefDebuff(next);
+    removed++;
+  }
+  if (removed < limit && next.vulnTurns > 0) {
+    next.vulnPct = 0;
+    next.vulnTurns = 0;
+    removed++;
+  }
+  if (removed < limit && next.atkDebuffTurns > 0) {
+    next.atkDebuffPct = 0;
+    next.atkDebuffTurns = 0;
+    removed++;
+  }
+  if (removed < limit && next.spdDebuffTurns > 0) {
+    next.spdDebuffPct = 0;
+    next.spdDebuffTurns = 0;
+    removed++;
+  }
+
+  return { next, removed };
+}
+
+export function dispelTrackers<
+  T extends UnitBuffTrackers & { atkBuffTurns: number; defBuffTurns: number; invincibleTurns: number }
+>(
+  unit: T,
+  maxCount: number | 'ALL',
+  clearAtkBuff: (u: T) => T,
+  clearDefBuff: (u: T) => T
+): { next: T; removed: number } {
+  const limit = maxCount === 'ALL' ? 99 : Math.max(0, maxCount);
+  let removed = 0;
+  let next: T = { ...unit };
+
+  if (removed < limit && next.invincibleTurns > 0) {
+    next.invincibleTurns = 0;
+    removed++;
+  }
+  if (removed < limit && next.shieldHp > 0) {
+    next.shieldHp = 0;
+    next.maxShieldHp = 0;
+    next.gaugeGuard = false;
+    removed++;
+  }
+  if (removed < limit && next.atkBuffTurns > 0) {
+    next = clearAtkBuff(next);
+    removed++;
+  }
+  if (removed < limit && next.defBuffTurns > 0) {
+    next = clearDefBuff(next);
+    removed++;
+  }
+  if (removed < limit && next.spdBuffTurns > 0) {
+    next.spdBuffPct = 0;
+    next.spdBuffTurns = 0;
+    removed++;
+  }
+  if (removed < limit && next.critBuffTurns > 0) {
+    next.critBuffPct = 0;
+    next.critBuffTurns = 0;
+    removed++;
+  }
+  if (removed < limit && next.dmgCutTurns > 0) {
+    next.dmgCutPct = 0;
+    next.dmgCutTurns = 0;
+    removed++;
+  }
+  if (removed < limit && next.reflectTurns > 0) {
+    next.reflectPct = 0;
+    next.reflectTurns = 0;
+    removed++;
+  }
+  if (removed < limit && next.tauntTurns > 0) {
+    next.tauntTurns = 0;
+    removed++;
+  }
+  if (removed < limit && next.counterTurns > 0) {
+    next.counterTurns = 0;
+    removed++;
+  }
+  if (removed < limit && next.regenTurns > 0) {
+    next.regenPct = 0;
+    next.regenTurns = 0;
+    removed++;
+  }
+  if (removed < limit && next.immunityTurns > 0) {
+    next.immunityTurns = 0;
+    removed++;
+  }
+
+  return { next, removed };
+}
+
+export function resolveBonusDropPct(
+  heroes: Array<{ alive?: boolean; charDef?: CharacterDefinition; formMode?: RiderFormMode }>,
+  dropBoostUltUsed: boolean
+): number {
+  let pct = 0;
+  heroes.forEach((h) => {
+    if (h.alive === false || !h.charDef) return;
+    const profile = resolveRiderBuffProfile(h.charDef, h.formMode || 'BASE');
+    if (profile.passive === 'RIDER_LUCK') pct += 15;
+  });
+  if (dropBoostUltUsed) pct += 15;
+  return Math.min(60, pct);
+}
 
 export interface TeamAuraSummary {
   atkPct: number;
@@ -127,6 +332,16 @@ export function buildUnitActiveBuffBadges(params: {
   invincibleTurns: number;
   reviveUsed: boolean;
   teamAuraIds?: BuffIconId[];
+  // Optional extended mechanics
+  dmgCutPct?: number;
+  dmgCutTurns?: number;
+  reflectPct?: number;
+  reflectTurns?: number;
+  tauntTurns?: number;
+  counterTurns?: number;
+  gaugeGuard?: boolean;
+  extraLife?: boolean;
+  stackCount?: number;
 }): ActiveBuffBadgeData[] {
   const badges: ActiveBuffBadgeData[] = [];
 
@@ -139,12 +354,67 @@ export function buildUnitActiveBuffBadges(params: {
       sourceLabel: 'Ultimate Guard',
     });
   }
+  if ((params.dmgCutTurns ?? 0) > 0 && (params.dmgCutPct ?? 0) > 0) {
+    badges.push({
+      id: 'RIDER_AEGIS',
+      valueText: `ลดดาเมจที่ได้รับ ${params.dmgCutPct}%`,
+      turnsText: `${params.dmgCutTurns} เทิร์น`,
+      compactCount: String(params.dmgCutTurns),
+      sourceLabel: 'Rider Aegis',
+    });
+  }
   if (params.shieldHp > 0) {
     badges.push({
-      id: 'RIDER_SHIELD',
-      valueText: `โล่ดูดซับดาเมจ ${params.shieldHp.toLocaleString()} HP`,
+      id: params.gaugeGuard ? 'GAUGE_GUARD' : 'RIDER_SHIELD',
+      valueText: params.gaugeGuard
+        ? `Gauge Guard ดูดซับ ${params.shieldHp.toLocaleString()} HP (+10 EN เมื่อรับดาเมจ)`
+        : `โล่ดูดซับดาเมจ ${params.shieldHp.toLocaleString()} HP`,
       turnsText: 'SHIELD',
-      sourceLabel: 'Shield / Barrier',
+      sourceLabel: params.gaugeGuard ? 'Gauge Guard' : 'Shield / Barrier',
+    });
+  }
+  if ((params.reflectTurns ?? 0) > 0 && (params.reflectPct ?? 0) > 0) {
+    badges.push({
+      id: 'ENERGY_BARRIER',
+      valueText: `สะท้อนความเสียหาย ${params.reflectPct}%`,
+      turnsText: `${params.reflectTurns} เทิร์น`,
+      compactCount: String(params.reflectTurns),
+      sourceLabel: 'Reflect Barrier',
+    });
+  }
+  if ((params.tauntTurns ?? 0) > 0) {
+    badges.push({
+      id: 'DEFENSIVE_WARD',
+      valueText: 'ดึงเป้าศัตรู (Taunt)',
+      turnsText: `${params.tauntTurns} เทิร์น`,
+      compactCount: String(params.tauntTurns),
+      sourceLabel: 'Taunt',
+    });
+  }
+  if ((params.counterTurns ?? 0) > 0) {
+    badges.push({
+      id: 'RIDER_COUNTER',
+      valueText: 'สวนกลับทันที 100% เมื่อถูกโจมตี',
+      turnsText: `${params.counterTurns} เทิร์น`,
+      compactCount: String(params.counterTurns),
+      sourceLabel: 'Counter Stance',
+    });
+  }
+  if (params.extraLife) {
+    badges.push({
+      id: 'FINAL_FORM_REVIVE',
+      valueText: 'Extra Life กันตาย 1 ครั้ง (คืนชีพ 40% HP)',
+      turnsText: 'READY',
+      sourceLabel: 'Extra Life',
+    });
+  }
+  if ((params.stackCount ?? 0) > 0) {
+    badges.push({
+      id: 'RIDER_POWER_UP',
+      valueText: `ไพ่สะสม ${params.stackCount}/4 (Ult +${(params.stackCount ?? 0) * 10}%)`,
+      turnsText: `x${params.stackCount}`,
+      compactCount: String(params.stackCount),
+      sourceLabel: 'Card Stack',
     });
   }
   if (params.atkBuffTurns > 0) {

@@ -595,16 +595,238 @@ export interface RiderBuffProfile {
   aura: BuffIconId;
   passive: BuffIconId;
   activeBuffs: BuffIconId[];
+  signatureBuffs: BuffIconId[];
 }
+
+export const RIDER_BUFF_PROFILES: Record<string, RiderBuffProfile> = {
+  // SECRET (1)
+  'PR-020M': {
+    aura: 'RIDER_FIELD',
+    passive: 'FINAL_FORM_REVIVE',
+    activeBuffs: ['DEBUFF_IMMUNITY', 'RIDER_AEGIS'],
+    signatureBuffs: ['DEBUFF_IMMUNITY', 'RIDER_AEGIS', 'FINAL_FORM_REVIVE'],
+  },
+  // UR (7)
+  'PR-001': {
+    aura: 'BLAZE_AURA',
+    passive: 'RIDER_COUNTER',
+    activeBuffs: [],
+    signatureBuffs: ['BLAZE_AURA', 'RIDER_COUNTER'],
+  },
+  'PR-002': {
+    aura: 'RIDER_FIELD',
+    passive: 'TACTICAL_MASTERY',
+    activeBuffs: ['RIDER_POWER_UP'],
+    signatureBuffs: ['RIDER_POWER_UP', 'RIDER_FIELD'],
+  },
+  'PR-003': {
+    aura: 'RIDER_FIELD',
+    passive: 'TACTICAL_MASTERY',
+    activeBuffs: ['PURIFY_RESET', 'ENERGY_REGEN'],
+    signatureBuffs: ['PURIFY_RESET', 'ENERGY_REGEN'],
+  },
+  'PR-M02': {
+    aura: 'DEFENSIVE_WARD',
+    passive: 'IRON_BODY',
+    activeBuffs: ['ENERGY_BARRIER'],
+    signatureBuffs: ['ENERGY_BARRIER', 'DEFENSIVE_WARD'],
+  },
+  'PR-R01': {
+    aura: 'ACCEL_AURA',
+    passive: 'TACTICAL_MASTERY',
+    activeBuffs: ['SPEED_UP'],
+    signatureBuffs: ['SPEED_UP', 'ACCEL_AURA'],
+  },
+  'PR-R04': {
+    aura: 'ACCEL_AURA',
+    passive: 'TACTICAL_MASTERY',
+    activeBuffs: ['CRIT_UP', 'ATK_UP'],
+    signatureBuffs: ['CRIT_UP', 'TACTICAL_MASTERY'],
+  },
+  'PR-R07': {
+    aura: 'RECOVERY_AURA',
+    passive: 'TACTICAL_MASTERY',
+    activeBuffs: ['VITALITY_SURGE'],
+    signatureBuffs: ['RECOVERY_AURA', 'VITALITY_SURGE'],
+  },
+  // SSR (10)
+  'PR-006': {
+    aura: 'RIDER_FIELD',
+    passive: 'RIDER_COUNTER',
+    activeBuffs: ['ATK_UP'],
+    signatureBuffs: ['ATK_UP', 'RIDER_COUNTER'],
+  },
+  'PR-004': {
+    aura: 'BLAZE_AURA',
+    passive: 'TACTICAL_MASTERY',
+    activeBuffs: ['CURE_STATUS', 'HP_REGEN'],
+    signatureBuffs: ['BLAZE_AURA', 'CURE_STATUS'],
+  },
+  'PR-007': {
+    aura: 'ACCEL_AURA',
+    passive: 'RIDER_COUNTER',
+    activeBuffs: ['CRIT_UP', 'VITALITY_SURGE', 'ATK_UP'],
+    signatureBuffs: ['CRIT_UP', 'VITALITY_SURGE'],
+  },
+  'PR-005': {
+    aura: 'RIDER_FIELD',
+    passive: 'RIDER_LUCK',
+    activeBuffs: ['RIDER_POWER_UP'],
+    signatureBuffs: ['RIDER_LUCK', 'RIDER_POWER_UP'],
+  },
+  'PR-008': {
+    aura: 'ACCEL_AURA',
+    passive: 'TACTICAL_MASTERY',
+    activeBuffs: ['SPEED_UP'],
+    signatureBuffs: ['ACCEL_AURA', 'SPEED_UP'],
+  },
+  'PR-L01': {
+    aura: 'ACCEL_AURA',
+    passive: 'TACTICAL_MASTERY',
+    activeBuffs: ['CYBER_BUBBLE', 'ANTI_HACK'],
+    signatureBuffs: ['CYBER_BUBBLE', 'ANTI_HACK'],
+  },
+  'PR-M01': {
+    aura: 'RIDER_FIELD',
+    passive: 'TACTICAL_MASTERY',
+    activeBuffs: ['ANTI_HACK', 'NANO_REPAIR'],
+    signatureBuffs: ['ANTI_HACK', 'NANO_REPAIR'],
+  },
+  'PR-R02': {
+    aura: 'BLAZE_AURA',
+    passive: 'RIDER_COUNTER',
+    activeBuffs: ['ATK_UP'],
+    signatureBuffs: ['BLAZE_AURA', 'ATK_UP'],
+  },
+  'PR-R03': {
+    aura: 'DEFENSIVE_WARD',
+    passive: 'IRON_BODY',
+    activeBuffs: ['GAUGE_GUARD'],
+    signatureBuffs: ['GAUGE_GUARD', 'IRON_BODY'],
+  },
+  'PR-R06': {
+    aura: 'RECOVERY_AURA',
+    passive: 'IRON_BODY',
+    activeBuffs: ['HP_REGEN', 'RIDER_SHIELD', 'DEF_UP'],
+    signatureBuffs: ['HP_REGEN', 'RIDER_SHIELD'],
+  },
+  // SR (7)
+  'PR-013': {
+    aura: 'ACCEL_AURA',
+    passive: 'TACTICAL_MASTERY',
+    activeBuffs: ['SPEED_UP'],
+    signatureBuffs: ['SPEED_UP', 'TACTICAL_MASTERY'],
+  },
+  'PR-009': {
+    aura: 'ACCEL_AURA',
+    passive: 'RIDER_COUNTER',
+    activeBuffs: ['SPEED_UP'],
+    signatureBuffs: ['RIDER_COUNTER', 'ACCEL_AURA'],
+  },
+  'PR-014': {
+    aura: 'RIDER_FIELD',
+    passive: 'RIDER_COUNTER',
+    activeBuffs: ['ENERGY_REGEN', 'ATK_UP'],
+    signatureBuffs: ['ENERGY_REGEN', 'ATK_UP'],
+  },
+  'PR-011': {
+    aura: 'RIDER_FIELD',
+    passive: 'TACTICAL_MASTERY',
+    activeBuffs: ['RIDER_POWER_UP', 'SYSTEM_RESTORE'],
+    signatureBuffs: ['RIDER_POWER_UP', 'SYSTEM_RESTORE'],
+  },
+  'PR-010': {
+    aura: 'RIDER_FIELD',
+    passive: 'IRON_BODY',
+    activeBuffs: ['RIDER_SHIELD', 'ATK_UP'],
+    signatureBuffs: ['RIDER_SHIELD', 'RIDER_FIELD'],
+  },
+  'PR-012': {
+    aura: 'DEFENSIVE_WARD',
+    passive: 'IRON_BODY',
+    activeBuffs: ['DEF_UP'],
+    signatureBuffs: ['DEFENSIVE_WARD', 'IRON_BODY'],
+  },
+  'PR-R05': {
+    aura: 'RECOVERY_AURA',
+    passive: 'RIDER_LUCK',
+    activeBuffs: ['CURE_STATUS', 'NANO_REPAIR'],
+    signatureBuffs: ['CURE_STATUS', 'NANO_REPAIR'],
+  },
+  // R (6)
+  'PR-015': {
+    aura: 'BLAZE_AURA',
+    passive: 'RIDER_COUNTER',
+    activeBuffs: ['RIDER_SHIELD'],
+    signatureBuffs: ['RIDER_SHIELD', 'BLAZE_AURA'],
+  },
+  'PR-016': {
+    aura: 'ACCEL_AURA',
+    passive: 'TACTICAL_MASTERY',
+    activeBuffs: ['SPEED_UP'],
+    signatureBuffs: ['TACTICAL_MASTERY', 'SPEED_UP'],
+  },
+  'PR-017': {
+    aura: 'DEFENSIVE_WARD',
+    passive: 'TACTICAL_MASTERY',
+    activeBuffs: ['ENERGY_BARRIER', 'ANTI_HACK'],
+    signatureBuffs: ['ENERGY_BARRIER', 'ANTI_HACK'],
+  },
+  'PR-018': {
+    aura: 'RECOVERY_AURA',
+    passive: 'FINAL_FORM_REVIVE',
+    activeBuffs: ['CURE_STATUS', 'HP_REGEN'],
+    signatureBuffs: ['FINAL_FORM_REVIVE', 'CURE_STATUS'],
+  },
+  'PR-020': {
+    aura: 'RECOVERY_AURA',
+    passive: 'TACTICAL_MASTERY',
+    activeBuffs: ['SYSTEM_RESTORE', 'CRIT_UP'],
+    signatureBuffs: ['SYSTEM_RESTORE', 'RECOVERY_AURA'],
+  },
+  'PR-019': {
+    aura: 'RIDER_FIELD',
+    passive: 'TACTICAL_MASTERY',
+    activeBuffs: ['DEF_UP', 'ATK_UP', 'NANO_REPAIR'],
+    signatureBuffs: ['DEF_UP', 'ATK_UP', 'NANO_REPAIR'],
+  },
+};
 
 export function resolveRiderBuffProfile(
   char: CharacterDefinition,
   formMode: RiderFormMode = 'BASE'
 ): RiderBuffProfile {
-  // Iconic character-tuned Aura & Passive matching Rider lore & kit
+  const base = RIDER_BUFF_PROFILES[char.id];
+  if (base) {
+    if (formMode === 'FINAL') {
+      if (char.id === 'PR-001') {
+        return {
+          aura: 'BLAZE_AURA',
+          passive: 'FINAL_FORM_REVIVE',
+          activeBuffs: [...base.activeBuffs],
+          signatureBuffs: ['BLAZE_AURA', 'FINAL_FORM_REVIVE'],
+        };
+      }
+      if (char.id === 'PR-005') {
+        return {
+          aura: 'BLAZE_AURA',
+          passive: 'RIDER_COUNTER',
+          activeBuffs: [...base.activeBuffs],
+          signatureBuffs: ['BLAZE_AURA', 'RIDER_COUNTER', 'RIDER_POWER_UP'],
+        };
+      }
+    }
+    return {
+      aura: base.aura,
+      passive: base.passive,
+      activeBuffs: [...base.activeBuffs],
+      signatureBuffs: [...base.signatureBuffs],
+    };
+  }
+
+  // Fallback for any custom/future Rider
   let aura: BuffIconId = 'RIDER_FIELD';
   let passive: BuffIconId = 'TACTICAL_MASTERY';
-
   if (char.role === 'Guardian') {
     aura = 'DEFENSIVE_WARD';
     passive = 'IRON_BODY';
@@ -615,55 +837,14 @@ export function resolveRiderBuffProfile(
     aura = char.activeSkill.target === 'TEAM_HEAL' ? 'RECOVERY_AURA' : 'RIDER_FIELD';
     passive = 'TACTICAL_MASTERY';
   } else {
-    // Vanguard
     aura = char.element === 'Fire' ? 'BLAZE_AURA' : 'RIDER_FIELD';
     passive = 'RIDER_COUNTER';
   }
-
-  // Signature Rider overrides
-  if (char.id === 'PR-017' || char.id === 'PR-020M' || char.id === 'PR-020' || char.id === 'PR-R01') {
-    passive = 'FINAL_FORM_REVIVE';
-  } else if (char.id === 'PR-001' && formMode === 'FINAL') {
-    passive = 'FINAL_FORM_REVIVE';
-    aura = 'BLAZE_AURA';
-  } else if (char.id === 'PR-005') {
-    // Kamen Rider OOO
-    aura = formMode === 'FINAL' ? 'BLAZE_AURA' : 'RIDER_FIELD';
-    passive = formMode === 'FINAL' ? 'RIDER_COUNTER' : 'RIDER_LUCK';
-  } else if (char.id === 'PR-008' || char.id === 'PR-R05' || char.id === 'PR-R06') {
-    passive = 'RIDER_LUCK';
-  } else if (char.id === 'PR-007' || char.id === 'PR-016' || char.id === 'PR-R04' || char.id === 'PR-L01') {
-    aura = 'ACCEL_AURA';
-  }
-
-  const activeBuffs: BuffIconId[] = [];
-  if (char.activeSkill.target === 'TEAM_ATK_BUFF' || char.ultimateSkill.teamAtkBuffPercent) {
-    activeBuffs.push('ATK_UP');
-  }
-  if (char.activeSkill.target === 'TEAM_DEF_BUFF' || char.activeSkill.target === 'SELF_SHIELD') {
-    activeBuffs.push('DEF_UP', 'RIDER_SHIELD');
-  }
-  if (char.activeSkill.target === 'TEAM_HEAL') {
-    activeBuffs.push('HP_REGEN', 'PURIFY_RESET');
-  }
-  if (char.ultimateSkill.grantsSelfInvincibleTurns) {
-    activeBuffs.push('RIDER_AEGIS', 'DEBUFF_IMMUNITY');
-  }
-  if (char.role === 'Striker' && !activeBuffs.includes('CRIT_UP')) {
-    activeBuffs.push('CRIT_UP');
-  }
-  if (char.id === 'PR-005') {
-    if (!activeBuffs.includes('RIDER_POWER_UP')) activeBuffs.push('RIDER_POWER_UP');
-    if (!activeBuffs.includes('GAUGE_GUARD')) activeBuffs.push('GAUGE_GUARD');
-  }
-  if (activeBuffs.length === 0) {
-    activeBuffs.push('RIDER_POWER_UP', 'ENERGY_REGEN');
-  }
-
   return {
     aura,
     passive,
-    activeBuffs: Array.from(new Set(activeBuffs)).slice(0, 4),
+    activeBuffs: ['RIDER_POWER_UP'],
+    signatureBuffs: [aura, passive],
   };
 }
 
@@ -675,9 +856,11 @@ export function getRidersUsingBuff(buffId: BuffIconId, characters: CharacterDefi
       pBase.aura === buffId ||
       pBase.passive === buffId ||
       pBase.activeBuffs.includes(buffId) ||
+      pBase.signatureBuffs.includes(buffId) ||
       pFinal.aura === buffId ||
       pFinal.passive === buffId ||
-      pFinal.activeBuffs.includes(buffId)
+      pFinal.activeBuffs.includes(buffId) ||
+      pFinal.signatureBuffs.includes(buffId)
     );
   });
 }
